@@ -23,11 +23,26 @@ public static class IndonesianCityCatalog
             return All;
         }
 
-        string term = query.Trim();
+        string[] tokens = query.Trim().Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 0)
+        {
+            return All;
+        }
+
         var matches = new List<LocationInfo>();
         foreach (LocationInfo city in All)
         {
-            if (ContainsIgnoreCase(city.Name, term) || ContainsIgnoreCase(city.Province, term))
+            bool allTokensMatch = true;
+            foreach (string token in tokens)
+            {
+                if (!ContainsIgnoreCase(city.Name, token) && !ContainsIgnoreCase(city.Province, token))
+                {
+                    allTokensMatch = false;
+                    break;
+                }
+            }
+
+            if (allTokensMatch)
             {
                 matches.Add(city);
             }

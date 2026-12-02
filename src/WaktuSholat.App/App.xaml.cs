@@ -24,6 +24,11 @@ public partial class App : Application
 
     public App()
     {
+        if (StartupArgumentsHandler.TryHandle(Environment.GetCommandLineArgs(), new SettingsStore()))
+        {
+            Environment.Exit(0);
+        }
+
         // Check single-instance before WPF parses application resources so duplicate launches exit immediately.
         _singleInstanceGuard = new SingleInstanceGuard();
         if (!_singleInstanceGuard.IsPrimaryInstance)

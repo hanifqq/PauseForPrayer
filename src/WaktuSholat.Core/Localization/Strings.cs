@@ -75,6 +75,12 @@ public static class Strings
         ["SettingsDetectIpSuccess"] = new("Lokasi terdeteksi: {0}", "Location detected: {0}"),
         ["SettingsIndonesianCityLabel"] = new("Kota / Kabupaten di Indonesia", "Indonesian City / Regency"),
         ["SettingsSearchCityPlaceholder"] = new("Cari nama kota atau provinsi...", "Search city or province..."),
+        ["SettingsCitySearchCount"] = new("{0} kota tersedia", "{0} cities available"),
+        ["SettingsCitySearchFilteredCount"] = new("Menampilkan {0} kota yang cocok", "Showing {0} matching cities"),
+        ["SettingsCitySearchNoResults"] = new(
+            "Tidak ada kota yang cocok. Gunakan koordinat manual di bawah.",
+            "No matching cities. Use manual coordinates below."),
+        ["SettingsClearSearchButton"] = new("Hapus pencarian", "Clear search"),
         ["SettingsManualCoordinatesLabel"] = new("Koordinat Manual", "Manual Coordinates"),
         ["SettingsLocationNameLabel"] = new("Nama Lokasi", "Location Name"),
         ["SettingsLatitudeLabel"] = new("Lintang", "Latitude"),

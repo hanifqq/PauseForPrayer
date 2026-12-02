@@ -29,6 +29,9 @@ public class StorageAndCatalogTests
         var provinceHits = IndonesianCityCatalog.Search("Jawa Barat");
         Assert.Contains(provinceHits, c => c.CityId == "1219");
 
+        var multiWordHits = IndonesianCityCatalog.Search("cilacap jawa");
+        Assert.Contains(multiWordHits, c => c.Name.Contains("Cilacap", StringComparison.OrdinalIgnoreCase));
+
         var bandung = IndonesianCityCatalog.FindByCityId("1219");
         Assert.NotNull(bandung);
         Assert.Equal("Kota Bandung", bandung!.Name);

@@ -175,6 +175,58 @@
             </Setter>
         </Style>
 
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="5"
+                                Margin="2,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0"
+                                                  VerticalAlignment="Center" />
+                                <Viewbox x:Name="SelectedMark"
+                                         Grid.Column="1"
+                                         Width="13"
+                                         Height="13"
+                                         Margin="8,0,0,0"
+                                         Visibility="Collapsed"
+                                         VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="{StaticResource IconCheck}"
+                                              Fill="{DynamicResource HighlightTextBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HighlightRowBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource HighlightTextBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="ComboBoxItem">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
@@ -266,6 +318,7 @@
                                               IsHitTestVisible="False"
                                               Content="{TemplateBinding SelectionBoxItem}"
                                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
                                               ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
 
                             <Popup x:Name="PART_Popup"
@@ -379,21 +432,65 @@
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="0,0,0,4" />
 
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,4">
                             <TextBox x:Name="CitySearchTextBox"
+                                     Padding="9,6,34,6"
                                      TextChanged="OnCitySearchTextChanged" />
                             <TextBlock x:Name="CitySearchPlaceholder"
-                                       Margin="11,0,10,0"
+                                       Margin="11,0,34,0"
                                        VerticalAlignment="Center"
                                        FontSize="12.5"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        IsHitTestVisible="False" />
+                            <Button x:Name="ClearCitySearchButton"
+                                    Style="{DynamicResource IconButtonStyle}"
+                                    Width="26"
+                                    Height="26"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,4,0"
+                                    Visibility="Collapsed"
+                                    Click="OnClearCitySearchClick">
+                                <Viewbox Width="12" Height="12">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="{StaticResource IconCloseX}"
+                                              Fill="{DynamicResource TextSecondaryBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
                         </Grid>
 
-                        <ComboBox x:Name="CityComboBox"
-                                  Margin="0,0,0,14"
-                                  DisplayMemberPath="DisplayName"
-                                  SelectionChanged="OnCitySelectionChanged" />
+                        <TextBlock x:Name="CitySearchStatusText"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="2,0,0,6" />
+
+                        <Border Background="{DynamicResource InputBgBrush}"
+                                BorderBrush="{DynamicResource InputBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="3"
+                                Margin="0,0,0,14">
+                            <Grid>
+                                <ListBox x:Name="CityListBox"
+                                         Height="148"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         DisplayMemberPath="DisplayName"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         SelectionChanged="OnCitySelectionChanged" />
+                                <TextBlock x:Name="CityNoResultsText"
+                                           Visibility="Collapsed"
+                                           Margin="12,16"
+                                           VerticalAlignment="Top"
+                                           HorizontalAlignment="Center"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Grid>
+                        </Border>
 
                         <TextBlock x:Name="ManualCoordinatesLabel"
                                    FontSize="12"

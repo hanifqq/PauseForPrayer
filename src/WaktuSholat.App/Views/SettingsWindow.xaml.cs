@@ -93,7 +93,7 @@ public partial class SettingsWindow : Window
             LongitudeTextBox.Text = loc.Longitude.ToString("F4", CultureInfo.InvariantCulture);
             UtcOffsetTextBox.Text = loc.UtcOffsetMinutes.ToString(CultureInfo.InvariantCulture);
 
-            RefreshCityDropdown(string.Empty, _selectedCityId);
+            RefreshCityList(string.Empty, _selectedCityId);
 
             SilentModeCheckBox.IsChecked = settings.SilentMode;
             AutoStartCheckBox.IsChecked = settings.AutoStart;
@@ -148,7 +148,11 @@ public partial class SettingsWindow : Window
         ValidationErrorTextBlock.Text = Strings.Get("SettingsValidationError", lang);
 
         AutomationProperties.SetName(CitySearchTextBox, Strings.Get("SettingsSearchCityPlaceholder", lang));
-        AutomationProperties.SetName(CityComboBox, IndonesianCityLabel.Text);
+        AutomationProperties.SetName(ClearCitySearchButton, Strings.Get("SettingsClearSearchButton", lang));
+        ClearCitySearchButton.ToolTip = Strings.Get("SettingsClearSearchButton", lang);
+        AutomationProperties.SetName(CityListBox, IndonesianCityLabel.Text);
+        CityNoResultsText.Text = Strings.Get("SettingsCitySearchNoResults", lang);
+        UpdateCitySearchStatus(CityListBox.Items.Count, !string.IsNullOrWhiteSpace(CitySearchTextBox.Text));
         AutomationProperties.SetName(LocationNameTextBox, LocationNameLabel.Text);
         AutomationProperties.SetName(LatitudeTextBox, LatitudeLabel.Text);
         AutomationProperties.SetName(LongitudeTextBox, LongitudeLabel.Text);
@@ -162,7 +166,7 @@ public partial class SettingsWindow : Window
         UpdateCustomAudioDisplay();
     }
 
-    private void RefreshCityDropdown(string query, string? preferredCityId)
+    private void RefreshCityList(string query, string? preferredCityId)
     {
         IReadOnlyList<LocationInfo> matches = IndonesianCityCatalog.Search(query);
         var items = new List<CityChoice>(matches.Count);
@@ -179,11 +183,38 @@ public partial class SettingsWindow : Window
             }
         }
 
-        CityComboBox.ItemsSource = items;
+        CityListBox.ItemsSource = items;
         if (selected is not null)
         {
-            CityComboBox.SelectedItem = selected;
+            CityListBox.SelectedItem = selected;
+            CityListBox.ScrollIntoView(selected);
         }
+        else
+        {
+            CityListBox.SelectedItem = null;
+        }
+
+        bool hasQuery = !string.IsNullOrWhiteSpace(query);
+        ClearCitySearchButton.Visibility = string.IsNullOrEmpty(CitySearchTextBox.Text)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        CityNoResultsText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCitySearchStatus(items.Count, hasQuery);
+    }
+
+    private void UpdateCitySearchStatus(int count, bool isFiltered)
+    {
+        if (count == 0)
+        {
+            CitySearchStatusText.Text = Strings.Get("SettingsCitySearchFilteredCount", _currentLanguage)
+                .Replace("{0}", "0");
+            return;
+        }
+
+        string template = Strings.Get(
+            isFiltered ? "SettingsCitySearchFilteredCount" : "SettingsCitySearchCount",
+            _currentLanguage);
+        CitySearchStatusText.Text = string.Format(CultureInfo.CurrentCulture, template, count);
     }
 
     private void RebuildPrePrayerOptions(string lang, int selectedMinutes)
@@ -353,11 +384,11 @@ public partial class SettingsWindow : Window
 
             if (!string.IsNullOrWhiteSpace(location.CityId))
             {
-                RefreshCityDropdown(CitySearchTextBox.Text, location.CityId);
+                RefreshCityList(CitySearchTextBox.Text, location.CityId);
             }
             else
             {
-                CityComboBox.SelectedItem = null;
+                CityListBox.SelectedItem = null;
             }
         }
         finally
@@ -409,7 +440,7 @@ public partial class SettingsWindow : Window
         _isPopulatingFields = true;
         try
         {
-            RefreshCityDropdown(CitySearchTextBox.Text, _selectedCityId);
+            RefreshCityList(CitySearchTextBox.Text, _selectedCityId);
         }
         finally
         {
@@ -417,9 +448,15 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnClearCitySearchClick(object sender, RoutedEventArgs e)
+    {
+        CitySearchTextBox.Text = string.Empty;
+        CitySearchTextBox.Focus();
+    }
+
     private void OnCitySelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isPopulatingFields || CityComboBox.SelectedItem is not CityChoice choice)
+        if (_isPopulatingFields || CityListBox.SelectedItem is not CityChoice choice)
         {
             return;
         }
@@ -445,7 +482,7 @@ public partial class SettingsWindow : Window
         _isPopulatingFields = true;
         try
         {
-            CityComboBox.SelectedItem = null;
+            CityListBox.SelectedItem = null;
         }
         finally
         {
@@ -571,8 +608,7 @@ public partial class SettingsWindow : Window
     }
 
     private bool HasOpenComboBoxDropDown() =>
-        CityComboBox.IsDropDownOpen
-        || PrePrayerComboBox.IsDropDownOpen
+        PrePrayerComboBox.IsDropDownOpen
         || MethodComboBox.IsDropDownOpen
         || ManualOffsetComboBox.IsDropDownOpen
         || LanguageComboBox.IsDropDownOpen;
@@ -679,7 +715,7 @@ public partial class SettingsWindow : Window
         _windowCts.Dispose();
     }
 
-    private sealed class CityChoice
+    internal sealed class CityChoice
     {
         public CityChoice(LocationInfo city)
         {
@@ -691,9 +727,11 @@ public partial class SettingsWindow : Window
 
         public LocationInfo City { get; }
         public string DisplayName { get; }
+
+        public override string ToString() => DisplayName;
     }
 
-    private sealed class OptionItem<T>
+    internal sealed class OptionItem<T>
     {
         public OptionItem(T value, string label)
         {
@@ -703,5 +741,7 @@ public partial class SettingsWindow : Window
 
         public T Value { get; }
         public string Label { get; }
+
+        public override string ToString() => Label;
     }
 }

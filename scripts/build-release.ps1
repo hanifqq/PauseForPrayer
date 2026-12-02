@@ -98,6 +98,22 @@ try {
     $appAssets = 'src\WaktuSholat.App\obj\project.assets.json'
     Invoke-DotnetStep -DotnetPath $dotnet -Command 'build' -ProjectPath $appProject -AssetsFile $appAssets
 
+    $citiesJsonPath = Join-Path $repoRoot 'src\WaktuSholat.Core\Data\indonesian-cities.json'
+    $generatedDir = Join-Path $repoRoot 'installer\generated'
+    New-Item -ItemType Directory -Path $generatedDir -Force | Out-Null
+    $citiesTxtPath = Join-Path $generatedDir 'cities.txt'
+    $cities = Get-Content -LiteralPath $citiesJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $sortedCities = $cities | Sort-Object @{ Expression = { if ($_.CityId -eq '1301') { 0 } else { 1 } } }, Name
+    $cityLines = foreach ($c in $sortedCities) {
+        if ([string]::IsNullOrWhiteSpace($c.Province)) {
+            "{0}|{1}" -f $c.CityId, $c.Name
+        }
+        else {
+            "{0}|{1}, {2}" -f $c.CityId, $c.Name, $c.Province
+        }
+    }
+    [System.IO.File]::WriteAllLines($citiesTxtPath, [string[]]$cityLines, (New-Object System.Text.UTF8Encoding($false)))
+
     $issPath = 'installer\WaktuSholat.iss'
     Write-Host "Running: $iscc $issPath"
     & $iscc $issPath
