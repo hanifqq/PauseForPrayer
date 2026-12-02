@@ -11,7 +11,7 @@
         Background="{DynamicResource SurfaceBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="Segoe UI Variable, Segoe UI"
-        PreviewKeyDown="OnWindowPreviewKeyDown">
+        KeyDown="OnWindowKeyDown">
     <Window.Resources>
         <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource BaseInteractiveButtonStyle}">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />

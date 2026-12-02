@@ -36,20 +36,25 @@ public sealed class IpLocationClient
 
             if (payload is null
                 || !payload.Success
-                || double.IsNaN(payload.Latitude)
-                || double.IsInfinity(payload.Latitude)
-                || double.IsNaN(payload.Longitude)
-                || double.IsInfinity(payload.Longitude))
+                || !payload.Latitude.HasValue
+                || !payload.Longitude.HasValue
+                || double.IsNaN(payload.Latitude.Value)
+                || double.IsInfinity(payload.Latitude.Value)
+                || double.IsNaN(payload.Longitude.Value)
+                || double.IsInfinity(payload.Longitude.Value))
             {
                 return null;
             }
+
+            double latitude = payload.Latitude.Value;
+            double longitude = payload.Longitude.Value;
 
             string countryCode = (payload.CountryCode ?? string.Empty).Trim().ToUpperInvariant();
             bool isIndonesia = string.Equals(countryCode, "ID", StringComparison.Ordinal);
 
             if (isIndonesia)
             {
-                LocationInfo? nearest = IndonesianCityCatalog.FindNearest(payload.Latitude, payload.Longitude, maxKm: 80);
+                LocationInfo? nearest = IndonesianCityCatalog.FindNearest(latitude, longitude, maxKm: 80);
                 if (nearest is not null)
                 {
                     // Return a fresh instance so shared catalog entries remain immutable.
@@ -81,8 +86,8 @@ public sealed class IpLocationClient
                 Province = (payload.Region ?? string.Empty).Trim(),
                 CountryCode = string.IsNullOrEmpty(countryCode) ? "XX" : countryCode,
                 CityId = null,
-                Latitude = payload.Latitude,
-                Longitude = payload.Longitude,
+                Latitude = latitude,
+                Longitude = longitude,
                 UtcOffsetMinutes = utcOffsetMinutes,
                 IsIndonesia = isIndonesia,
                 IsLocationConfirmed = true
@@ -111,10 +116,10 @@ public sealed class IpLocationClient
         public string? CountryCode { get; set; }
 
         [DataMember(Name = "latitude")]
-        public double Latitude { get; set; }
+        public double? Latitude { get; set; }
 
         [DataMember(Name = "longitude")]
-        public double Longitude { get; set; }
+        public double? Longitude { get; set; }
 
         [DataMember(Name = "timezone")]
         public IpWhoTimezoneDto? Timezone { get; set; }

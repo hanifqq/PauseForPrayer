@@ -69,6 +69,38 @@ public sealed class PrayerScheduleService
         return CloneWithManualOffset(match, normalizedOffset);
     }
 
+    public bool TryGetCachedDaySchedule(
+        DateTime date,
+        LocationInfo location,
+        CalculationMethod method,
+        int manualOffsetMinutes,
+        out DailyPrayerSchedule? schedule)
+    {
+        if (location is null)
+        {
+            throw new ArgumentNullException(nameof(location));
+        }
+
+        schedule = null;
+        DateTime targetDate = date.Date;
+        if (!_cache.TryLoad(location.CacheKey(), method, targetDate.Year, targetDate.Month, out IReadOnlyList<DailyPrayerSchedule> monthSchedules))
+        {
+            return false;
+        }
+
+        int normalizedOffset = AppSettings.ClampManualOffset(manualOffsetMinutes);
+        foreach (DailyPrayerSchedule candidate in monthSchedules)
+        {
+            if (candidate.Date.Date == targetDate)
+            {
+                schedule = CloneWithManualOffset(candidate, normalizedOffset);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public async Task<IReadOnlyList<DailyPrayerSchedule>> GetMonthScheduleAsync(
         int year,
         int month,
@@ -225,19 +257,17 @@ public sealed class PrayerScheduleService
 
     private static DailyPrayerSchedule CloneWithManualOffset(DailyPrayerSchedule source, int offsetMinutes)
     {
-        TimeSpan delta = TimeSpan.FromMinutes(offsetMinutes);
-
         return new DailyPrayerSchedule
         {
             Date = source.Date,
-            Imsak = source.Imsak + delta,
-            Subuh = source.Subuh + delta,
+            Imsak = ShiftAndNormalizeMinutes(source.Imsak, offsetMinutes),
+            Subuh = ShiftAndNormalizeMinutes(source.Subuh, offsetMinutes),
             Syuruq = source.Syuruq,
             Dhuha = source.Dhuha,
-            Dzuhur = source.Dzuhur + delta,
-            Ashar = source.Ashar + delta,
-            Maghrib = source.Maghrib + delta,
-            Isya = source.Isya + delta,
+            Dzuhur = ShiftAndNormalizeMinutes(source.Dzuhur, offsetMinutes),
+            Ashar = ShiftAndNormalizeMinutes(source.Ashar, offsetMinutes),
+            Maghrib = ShiftAndNormalizeMinutes(source.Maghrib, offsetMinutes),
+            Isya = ShiftAndNormalizeMinutes(source.Isya, offsetMinutes),
             HijriDate = source.HijriDate is null
                 ? null
                 : new HijriDateInfo
@@ -251,5 +281,12 @@ public sealed class PrayerScheduleService
             Source = source.Source,
             FromCache = source.FromCache
         };
+    }
+
+    private static TimeSpan ShiftAndNormalizeMinutes(TimeSpan time, int offsetMinutes)
+    {
+        int totalMinutes = (int)Math.Round(time.TotalMinutes, MidpointRounding.AwayFromZero) + offsetMinutes;
+        int normalized = ((totalMinutes % 1440) + 1440) % 1440;
+        return TimeSpan.FromMinutes(normalized);
     }
 }

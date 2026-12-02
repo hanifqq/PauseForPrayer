@@ -147,12 +147,17 @@ public partial class SettingsWindow : Window
         SaveButton.Content = Strings.Get("CommonSave", lang);
         ValidationErrorTextBlock.Text = Strings.Get("SettingsValidationError", lang);
 
-        AutomationProperties.SetName(CitySearchTextBox, IndonesianCityLabel.Text);
+        AutomationProperties.SetName(CitySearchTextBox, Strings.Get("SettingsSearchCityPlaceholder", lang));
         AutomationProperties.SetName(CityComboBox, IndonesianCityLabel.Text);
         AutomationProperties.SetName(LocationNameTextBox, LocationNameLabel.Text);
         AutomationProperties.SetName(LatitudeTextBox, LatitudeLabel.Text);
         AutomationProperties.SetName(LongitudeTextBox, LongitudeLabel.Text);
         AutomationProperties.SetName(UtcOffsetTextBox, UtcOffsetLabel.Text);
+        AutomationProperties.SetName(CustomAudioTextBox, CustomAudioLabel.Text);
+        AutomationProperties.SetName(PrePrayerComboBox, PrePrayerLabel.Text);
+        AutomationProperties.SetName(MethodComboBox, MethodLabel.Text);
+        AutomationProperties.SetName(ManualOffsetComboBox, ManualOffsetLabel.Text);
+        AutomationProperties.SetName(LanguageComboBox, LanguageLabel.Text);
 
         UpdateCustomAudioDisplay();
     }
@@ -556,14 +561,21 @@ public partial class SettingsWindow : Window
         Close();
     }
 
-    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        if (e.Key == Key.Escape && !e.Handled && !HasOpenComboBoxDropDown())
         {
             e.Handled = true;
             Close();
         }
     }
+
+    private bool HasOpenComboBoxDropDown() =>
+        CityComboBox.IsDropDownOpen
+        || PrePrayerComboBox.IsDropDownOpen
+        || MethodComboBox.IsDropDownOpen
+        || ManualOffsetComboBox.IsDropDownOpen
+        || LanguageComboBox.IsDropDownOpen;
 
     private bool TryBuildValidatedSettings(out AppSettings? settings)
     {

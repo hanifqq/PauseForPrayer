@@ -28,6 +28,7 @@ public partial class ToastNotificationWindow : Window
         string title,
         string body,
         string stopAudioLabel,
+        string closeLabel,
         bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
@@ -42,6 +43,10 @@ public partial class ToastNotificationWindow : Window
 
         TitleTextBlock.Text = title ?? string.Empty;
         BodyTextBlock.Text = body ?? string.Empty;
+
+        string effectiveCloseLabel = string.IsNullOrWhiteSpace(closeLabel) ? "Close" : closeLabel;
+        CloseButton.ToolTip = effectiveCloseLabel;
+        AutomationProperties.SetName(CloseButton, effectiveCloseLabel);
 
         if (showStopAudio && !string.IsNullOrWhiteSpace(stopAudioLabel))
         {
@@ -65,6 +70,7 @@ public partial class ToastNotificationWindow : Window
         string title,
         string body,
         string stopAudioLabel,
+        string closeLabel,
         bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
@@ -74,11 +80,11 @@ public partial class ToastNotificationWindow : Window
         if (dispatcher is not null && !dispatcher.CheckAccess())
         {
             dispatcher.BeginInvoke(new Action(() =>
-                ShowToastOnUiThread(title, body, stopAudioLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio)));
+                ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio)));
             return;
         }
 
-        ShowToastOnUiThread(title, body, stopAudioLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio);
+        ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -101,6 +107,7 @@ public partial class ToastNotificationWindow : Window
         string title,
         string body,
         string stopAudioLabel,
+        string closeLabel,
         bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
@@ -117,6 +124,7 @@ public partial class ToastNotificationWindow : Window
             title,
             body,
             stopAudioLabel,
+            closeLabel,
             showStopAudio,
             isLightTheme,
             onClickPopup,

@@ -55,6 +55,7 @@ public sealed class TrayController : IDisposable
     private PopupWindow? _popupWindow;
     private SettingsWindow? _settingsWindow;
     private CancellationTokenSource? _refreshCts;
+    private bool _isResumingFromSleep;
     private bool _disposed;
 
     public TrayController(
@@ -126,6 +127,13 @@ public sealed class TrayController : IDisposable
         _audioPlayer.PlaybackStateChanged += OnAudioPlaybackStateChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.TimeChanged += OnSystemTimeChanged;
+
+        bool actualAutoStart = AutoStartService.IsEnabled();
+        if (_settings.AutoStart != actualAutoStart)
+        {
+            _settings.AutoStart = actualAutoStart;
+            _settingsStore.Save(_settings);
+        }
 
         UpdateTrayIcon();
         UpdateMenuLocalizationAndChecks();
@@ -374,12 +382,18 @@ public sealed class TrayController : IDisposable
         _todaySchedule = CalculateOfflineFallback(todayDate, _settings);
         _tomorrowSchedule = CalculateOfflineFallback(todayDate.AddDays(1), _settings);
 
+        UpdateTrayTooltip(DateTime.Now);
+        if (_popupWindow is not null && _popupWindow.IsVisible)
+        {
+            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+        }
+
         await RefreshSchedulesAsync().ConfigureAwait(true);
     }
 
     private void OnBackgroundTick(object? sender, EventArgs e)
     {
-        if (_disposed)
+        if (_disposed || _isResumingFromSleep)
         {
             return;
         }
@@ -456,6 +470,7 @@ public sealed class TrayController : IDisposable
             title,
             body,
             Strings.Get("ToastStopAudio", lang),
+            Strings.Get("CommonClose", lang),
             showStopAudio,
             _themeService.IsLightTheme,
             ShowPopup,
@@ -611,6 +626,22 @@ public sealed class TrayController : IDisposable
         return compact.Substring(0, MaxNotifyIconTextLength);
     }
 
+    private DailyPrayerSchedule ResolveImmediateSchedule(DateTime date, AppSettings settings)
+    {
+        if (_scheduleService.TryGetCachedDaySchedule(
+                date,
+                settings.Location,
+                settings.Method,
+                settings.ManualOffsetMinutes,
+                out DailyPrayerSchedule? cached)
+            && cached is not null)
+        {
+            return cached;
+        }
+
+        return CalculateOfflineFallback(date, settings);
+    }
+
     private static DailyPrayerSchedule CalculateOfflineFallback(DateTime date, AppSettings settings)
     {
         return AstronomicalPrayerCalculator.CalculateDay(
@@ -649,48 +680,84 @@ public sealed class TrayController : IDisposable
             return;
         }
 
-        DispatchIfAlive(() => _ = HandleSystemResumeAsync());
+        DateTime wakeTime = DateTime.Now;
+        DispatchIfAlive(() => _ = HandleSystemResumeAsync(wakeTime));
     }
 
-    private async Task HandleSystemResumeAsync()
+    private async Task HandleSystemResumeAsync(DateTime wakeTime)
     {
-        if (_disposed)
+        if (_disposed || _isResumingFromSleep)
         {
             return;
         }
 
-        DateTime now = DateTime.Now;
-        if (now.Date != _loadedDate)
+        _isResumingFromSleep = true;
+        _tickTimer.Stop();
+        try
         {
-            await HandleMidnightRolloverAsync().ConfigureAwait(true);
-        }
-        else
-        {
+            if (wakeTime.Date != _loadedDate)
+            {
+                _loadedDate = wakeTime.Date;
+                _scheduler.ResetDailyHistory(wakeTime.Date);
+                _todaySchedule = ResolveImmediateSchedule(wakeTime.Date, _settings);
+                _tomorrowSchedule = ResolveImmediateSchedule(wakeTime.Date.AddDays(1), _settings);
+
+                if (_popupWindow is not null && _popupWindow.IsVisible)
+                {
+                    _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+                }
+            }
+
+            IReadOnlyList<PrayerAlertEvent> wakeAlerts = _scheduler.EvaluateTick(
+                wakeTime,
+                _todaySchedule,
+                _settings,
+                isWakeFromSleep: true);
+
+            foreach (PrayerAlertEvent alert in wakeAlerts)
+            {
+                HandlePrayerAlert(alert);
+            }
+
+            UpdateTrayTooltip(DateTime.Now);
+
             await RefreshSchedulesAsync().ConfigureAwait(true);
         }
-
-        if (_disposed)
+        finally
         {
-            return;
+            _isResumingFromSleep = false;
+            if (!_disposed)
+            {
+                _tickTimer.Start();
+            }
         }
-
-        IReadOnlyList<PrayerAlertEvent> wakeAlerts = _scheduler.EvaluateTick(
-            DateTime.Now,
-            _todaySchedule,
-            _settings,
-            isWakeFromSleep: true);
-
-        foreach (PrayerAlertEvent alert in wakeAlerts)
-        {
-            HandlePrayerAlert(alert);
-        }
-
-        UpdateTrayTooltip(DateTime.Now);
     }
 
     private void OnSystemTimeChanged(object? sender, EventArgs e)
     {
-        DispatchIfAlive(() => _ = RefreshSchedulesAsync());
+        DispatchIfAlive(() => _ = HandleSystemTimeChangedAsync());
+    }
+
+    private async Task HandleSystemTimeChangedAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (DateTime.Today != _loadedDate)
+        {
+            await HandleMidnightRolloverAsync().ConfigureAwait(true);
+            return;
+        }
+
+        UpdateTrayTooltip(DateTime.Now);
+        if (_popupWindow is not null && _popupWindow.IsVisible)
+        {
+            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+        }
+
+        await RefreshSchedulesAsync().ConfigureAwait(true);
     }
 
     private void DispatchIfAlive(Action action)

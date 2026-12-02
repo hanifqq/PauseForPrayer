@@ -14,7 +14,6 @@ UninstallDisplayIcon={app}\WaktuSholat.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-AppMutex=Local\WaktuSholat_SingleInstance_Mutex
 CloseApplications=force
 
 [Languages]
@@ -37,3 +36,30 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\WaktuSholat.exe"; Description: "Jalankan Waktu Sholat"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CloseRunningApp();
+var
+  ResultCode: Integer;
+  Attempts: Integer;
+begin
+  Attempts := 0;
+  while CheckForMutexes('Local\WaktuSholat_SingleInstance_Mutex') and (Attempts < 10) do
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM WaktuSholat.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(300);
+    Attempts := Attempts + 1;
+  end;
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  CloseRunningApp();
+  Result := True;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  CloseRunningApp();
+  Result := True;
+end;

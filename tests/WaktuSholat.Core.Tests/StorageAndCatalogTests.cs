@@ -109,6 +109,29 @@ public class StorageAndCatalogTests
     }
 
     [Fact]
+    public void SettingsStore_InvalidCalculationMethod_RecoversToKemenagRI()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ws_test_method_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "settings.json"), "{\"Method\":999}");
+
+            var store = new SettingsStore(dir);
+            var loaded = store.Load();
+
+            Assert.Equal(CalculationMethod.KemenagRI, loaded.Method);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
+    [Fact]
     public void MonthlyScheduleCache_IsolatesMethodsAndRecoversFromCorruptCache()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ws_cache_" + Guid.NewGuid().ToString("N"));

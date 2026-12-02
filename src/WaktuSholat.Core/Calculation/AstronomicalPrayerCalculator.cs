@@ -71,7 +71,7 @@ public static class AstronomicalPrayerCalculator
         TimeSpan isya;
         if (parameters.IshaFixedMinutesAfterMaghrib > 0)
         {
-            isya = maghrib + TimeSpan.FromMinutes(parameters.IshaFixedMinutesAfterMaghrib);
+            isya = RoundToMinute(maghrib.TotalMinutes + parameters.IshaFixedMinutesAfterMaghrib);
         }
         else
         {
@@ -80,7 +80,7 @@ public static class AstronomicalPrayerCalculator
             isya = RoundToMinute(isyaHours * 60.0 + parameters.IkhtiyatMinutes + offset);
         }
 
-        TimeSpan imsak = subuh - TimeSpan.FromMinutes(ImsakOffsetMinutes);
+        TimeSpan imsak = RoundToMinute(subuh.TotalMinutes - ImsakOffsetMinutes);
 
         return new DailyPrayerSchedule
         {
@@ -228,7 +228,7 @@ public static class AstronomicalPrayerCalculator
         double cosH = (SinDeg(altitudeDeg) - SinDeg(latitude) * SinDeg(decl))
                     / (CosDeg(latitude) * CosDeg(decl));
 
-        if (cosH < -1.0 || cosH > 1.0)
+        if (!(cosH >= -1.0 && cosH <= 1.0))
         {
             return null;
         }

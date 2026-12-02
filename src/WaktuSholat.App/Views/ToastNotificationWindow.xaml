@@ -160,7 +160,6 @@
                     Grid.Column="2"
                     VerticalAlignment="Top"
                     Style="{StaticResource ToastCloseButtonStyle}"
-                    automation:AutomationProperties.Name="Tutup notifikasi"
                     Click="OnCloseClick">
                 <Path Stroke="{DynamicResource TextSecondaryBrush}"
                       StrokeThickness="1.6"

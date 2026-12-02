@@ -56,6 +56,11 @@ public sealed class SettingsStore
             settings.Language = "id";
         }
 
+        if (!Enum.IsDefined(typeof(CalculationMethod), settings.Method))
+        {
+            settings.Method = CalculationMethod.KemenagRI;
+        }
+
         settings.PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes);
         settings.ManualOffsetMinutes = AppSettings.ClampManualOffset(settings.ManualOffsetMinutes);
         return settings;

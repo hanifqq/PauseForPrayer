@@ -53,8 +53,8 @@ try {
         Write-Host "Running: $DotnetPath $($args -join ' ')"
         & $DotnetPath @args
         if ($LASTEXITCODE -ne 0) {
-            if ($useNoRestore -and $Command -eq 'build') {
-                # Retry build with restore in case cached assets are incomplete for Release.
+            if ($useNoRestore) {
+                # Retry with restore in case cached assets are incomplete for Release.
                 $retryArgs = @($Command, $ProjectPath, '-c', 'Release')
                 Write-Host "Retrying with restore: $DotnetPath $($retryArgs -join ' ')"
                 & $DotnetPath @retryArgs
@@ -68,16 +68,27 @@ try {
         }
     }
 
-    $dotnet = Resolve-Tool -Name 'dotnet' -CandidatePaths @(
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'),
-        (Join-Path $env:ProgramFiles 'dotnet\dotnet.exe')
-    )
+    $dotnetCandidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $dotnetCandidates += (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe')
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $dotnetCandidates += (Join-Path $env:ProgramFiles 'dotnet\dotnet.exe')
+    }
+    $dotnet = Resolve-Tool -Name 'dotnet' -CandidatePaths $dotnetCandidates
 
-    $iscc = Resolve-Tool -Name 'ISCC.exe' -CandidatePaths @(
-        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
-        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
-        (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
-    )
+    $isccCandidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $isccCandidates += (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+    }
+    $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if (-not [string]::IsNullOrWhiteSpace($programFilesX86)) {
+        $isccCandidates += (Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe')
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $isccCandidates += (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+    }
+    $iscc = Resolve-Tool -Name 'ISCC.exe' -CandidatePaths $isccCandidates
 
     $testProject = 'tests\WaktuSholat.Core.Tests\WaktuSholat.Core.Tests.csproj'
     $testAssets = 'tests\WaktuSholat.Core.Tests\obj\project.assets.json'

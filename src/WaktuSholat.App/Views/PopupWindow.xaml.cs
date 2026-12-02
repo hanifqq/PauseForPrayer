@@ -2,8 +2,10 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WaktuSholat.Core.Calculation;
@@ -16,6 +18,9 @@ namespace WaktuSholat.App.Views;
 
 public partial class PopupWindow : Window
 {
+    private const int GwlExStyle = -20;
+    private const int WsExToolWindow = 0x00000080;
+
     private static readonly PrayerName[] OrderedPrayers =
     {
         PrayerName.Imsak,
@@ -41,6 +46,7 @@ public partial class PopupWindow : Window
     private bool _isAudioPlaying;
     private bool _allowClose;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
+    private DateTime _lastRolloverTriggeredDate = DateTime.MinValue;
 
     public PopupWindow(
         Action onToggleSilent,
@@ -112,8 +118,27 @@ public partial class PopupWindow : Window
         _todaySchedule = today ?? throw new ArgumentNullException(nameof(today));
         _tomorrowSchedule = tomorrow ?? throw new ArgumentNullException(nameof(tomorrow));
         _isAudioPlaying = isAudioPlaying;
+        if (_lastRolloverTriggeredDate == _todaySchedule.Date.Date)
+        {
+            _lastRolloverTriggeredDate = DateTime.MinValue;
+        }
 
         RenderAll();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        // Apply WS_EX_TOOLWINDOW so the popup stays out of Alt+Tab while remaining activatable for click-away and Escape.
+        long currentStyle = GetWindowLongPtrCompat(hwnd, GwlExStyle).ToInt64();
+        SetWindowLongPtrCompat(hwnd, GwlExStyle, new IntPtr(currentStyle | WsExToolWindow));
     }
 
     public void UpdateAudioPlaying(bool isAudioPlaying)
@@ -335,7 +360,12 @@ public partial class PopupWindow : Window
         DateTime now = DateTime.Now;
         if (now.Date != _todaySchedule.Date.Date)
         {
-            _onDateRolledOver();
+            if (_lastRolloverTriggeredDate != now.Date)
+            {
+                _lastRolloverTriggeredDate = now.Date;
+                _onDateRolledOver();
+            }
+
             return;
         }
 
@@ -410,6 +440,30 @@ public partial class PopupWindow : Window
         HidePopup();
         _onOpenSettings();
     }
+
+    private static IntPtr GetWindowLongPtrCompat(IntPtr hwnd, int index)
+    {
+        return IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, index) : new IntPtr(GetWindowLong32(hwnd, index));
+    }
+
+    private static IntPtr SetWindowLongPtrCompat(IntPtr hwnd, int index, IntPtr newValue)
+    {
+        return IntPtr.Size == 8
+            ? SetWindowLongPtr64(hwnd, index, newValue)
+            : new IntPtr(SetWindowLong32(hwnd, index, newValue.ToInt32()));
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
     private sealed class PrayerRowItem : INotifyPropertyChanged
     {

@@ -6,7 +6,7 @@ Aplikasi jadwal sholat ringan untuk system tray Windows 10 dan Windows 11. Aplik
 
 - Menampilkan waktu sholat berikutnya beserta hitung mundur di system tray Windows (tooltip dan ikon yang mengikuti tema Light atau Dark sistem).
 - Menampilkan jadwal 8 waktu harian (Imsak, Subuh, Syuruq, Dhuha, Dzuhur, Ashar, Maghrib, Isya) bersama tanggal Masehi dan Hijriah.
-- Menjalankan Mode Hening secara bawaan (office-safe) sehingga notifikasi tampil sebagai popup singkat tanpa suara. Saat Mode Hening dimatikan, pengingat sebelum sholat memutar chime bawaan, dan waktu sholat memutar file audio pilihan (.wav atau .mp3) atau chime bawaan jika file tidak ditemukan.
+- Menjalankan Mode Senyap secara bawaan (office-safe) sehingga notifikasi tampil sebagai popup singkat tanpa suara. Saat Mode Senyap dimatikan, pengingat sebelum sholat memutar chime bawaan, dan waktu sholat memutar file audio pilihan (.wav atau .mp3) atau chime bawaan jika file tidak ditemukan.
 - Menyediakan pengingat sebelum waktu sholat (mati, 5, 10, 15, atau 30 menit) dan pengingat tepat waktu sholat.
 - Mendukung 5 metode perhitungan (Kemenag RI, Muhammadiyah, MWL, Umm al-Qura, dan ISNA) serta koreksi manual dari -10 hingga +10 menit.
 - Menyertakan daftar 137 kota dan kabupaten di Indonesia, pencarian kota, deteksi lokasi awal berbasis IP (opsional), serta input koordinat lintang, bujur, dan offset UTC secara manual.

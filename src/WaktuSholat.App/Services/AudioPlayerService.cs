@@ -15,6 +15,7 @@ public sealed class AudioPlayerService : IDisposable
 
     private readonly Dispatcher _dispatcher;
     private readonly object _sync = new();
+    private readonly object _chimeExtractSync = new();
     private MediaPlayer? _player;
     private string? _cachedChimePath;
     private int _playbackGeneration;
@@ -161,12 +162,19 @@ public sealed class AudioPlayerService : IDisposable
             player.Play();
 
             // Guard against synchronous MediaFailed inside Open/Play before setting IsPlaying.
+            bool notifyStarted = false;
             lock (_sync)
             {
                 if (_playbackGeneration == generation)
                 {
-                    SetPlayingStateLocked(true);
+                    notifyStarted = !_isPlaying;
+                    _isPlaying = true;
                 }
+            }
+
+            if (notifyStarted)
+            {
+                PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
         catch
@@ -226,6 +234,12 @@ public sealed class AudioPlayerService : IDisposable
 
     private void OnMediaEnded(object? sender, EventArgs e)
     {
+        lock (_sync)
+        {
+            _playbackGeneration++;
+            _isCurrentCustom = false;
+        }
+
         SetPlayingState(false);
     }
 
@@ -234,6 +248,7 @@ public sealed class AudioPlayerService : IDisposable
         bool wasCustom;
         lock (_sync)
         {
+            _playbackGeneration++;
             wasCustom = _isCurrentCustom;
             _isCurrentCustom = false;
         }
@@ -266,61 +281,54 @@ public sealed class AudioPlayerService : IDisposable
         }
     }
 
-    private void SetPlayingStateLocked(bool value)
-    {
-        bool changed = _isPlaying != value;
-        _isPlaying = value;
-        if (changed)
-        {
-            PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
     private string? EnsureEmbeddedChimeExtracted()
     {
-        if (!string.IsNullOrEmpty(_cachedChimePath) && File.Exists(_cachedChimePath))
+        lock (_chimeExtractSync)
         {
-            return _cachedChimePath;
-        }
+            if (!string.IsNullOrEmpty(_cachedChimePath) && File.Exists(_cachedChimePath))
+            {
+                return _cachedChimePath;
+            }
 
-        try
-        {
-            Assembly assembly = Assembly.GetExecutingAssembly();
-            using Stream? stream = assembly.GetManifestResourceStream(EmbeddedChimeResourceName);
-            if (stream is null)
+            try
+            {
+                Assembly assembly = Assembly.GetExecutingAssembly();
+                using Stream? stream = assembly.GetManifestResourceStream(EmbeddedChimeResourceName);
+                if (stream is null)
+                {
+                    return null;
+                }
+
+                string folder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "WaktuSholat",
+                    "Cache");
+                Directory.CreateDirectory(folder);
+
+                string targetPath = Path.Combine(folder, "soft-chime.wav");
+                if (!File.Exists(targetPath) || new FileInfo(targetPath).Length != stream.Length)
+                {
+                    string tempPath = targetPath + ".tmp";
+                    using (FileStream fs = File.Create(tempPath))
+                    {
+                        stream.CopyTo(fs);
+                    }
+
+                    if (File.Exists(targetPath))
+                    {
+                        File.Delete(targetPath);
+                    }
+
+                    File.Move(tempPath, targetPath);
+                }
+
+                _cachedChimePath = targetPath;
+                return targetPath;
+            }
+            catch
             {
                 return null;
             }
-
-            string folder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "WaktuSholat",
-                "Cache");
-            Directory.CreateDirectory(folder);
-
-            string targetPath = Path.Combine(folder, "soft-chime.wav");
-            if (!File.Exists(targetPath) || new FileInfo(targetPath).Length != stream.Length)
-            {
-                string tempPath = targetPath + ".tmp";
-                using (FileStream fs = File.Create(tempPath))
-                {
-                    stream.CopyTo(fs);
-                }
-
-                if (File.Exists(targetPath))
-                {
-                    File.Delete(targetPath);
-                }
-
-                File.Move(tempPath, targetPath);
-            }
-
-            _cachedChimePath = targetPath;
-            return targetPath;
-        }
-        catch
-        {
-            return null;
         }
     }
 

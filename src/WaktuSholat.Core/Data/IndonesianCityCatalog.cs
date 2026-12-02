@@ -121,6 +121,7 @@ public static class IndonesianCityCatalog
         double sinHalfLon = Math.Sin(dLon / 2.0);
         double a = (sinHalfLat * sinHalfLat)
             + (Math.Cos(rLat1) * Math.Cos(rLat2) * sinHalfLon * sinHalfLon);
+        a = Math.Min(1.0, Math.Max(0.0, a));
         double c = 2.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
         return EarthRadiusKm * c;
     }
