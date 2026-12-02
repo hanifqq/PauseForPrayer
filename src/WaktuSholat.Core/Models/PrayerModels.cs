@@ -140,6 +140,15 @@ public sealed class LocationInfo
     [DataMember]
     public bool IsLocationConfirmed { get; set; }
 
+    [OnDeserializing]
+    private void OnDeserializing(StreamingContext context)
+    {
+        // DataContractJsonSerializer skips field initializers; restore safe defaults before populating.
+        Name = "";
+        Province = "";
+        CountryCode = "ID";
+    }
+
     public static LocationInfo JakartaDefault() => new()
     {
         Name = "Kota Jakarta",
@@ -195,6 +204,19 @@ public sealed class AppSettings
 
     [DataMember]
     public bool AutoStart { get; set; } = true;
+
+    [OnDeserializing]
+    private void OnDeserializing(StreamingContext context)
+    {
+        // DataContractJsonSerializer skips field initializers; preserve office-safe defaults for omitted keys.
+        Location = LocationInfo.JakartaDefault();
+        SilentMode = true;
+        PrePrayerMinutes = 10;
+        Method = CalculationMethod.KemenagRI;
+        ManualOffsetMinutes = 0;
+        Language = "id";
+        AutoStart = true;
+    }
 
     public static AppSettings CreateDefault() => new();
 
