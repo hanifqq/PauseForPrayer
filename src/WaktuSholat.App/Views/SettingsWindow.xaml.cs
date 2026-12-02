@@ -1,0 +1,696 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using WaktuSholat.App.Services;
+using WaktuSholat.Core.Data;
+using WaktuSholat.Core.Localization;
+using WaktuSholat.Core.Models;
+using WaktuSholat.Core.Providers;
+using WaktuSholat.Core.Storage;
+using AutomationProperties = System.Windows.Automation.AutomationProperties;
+
+namespace WaktuSholat.App.Views;
+
+public partial class SettingsWindow : Window
+{
+    private static readonly int[] PrePrayerOptions = { 0, 5, 10, 15, 30 };
+    private static readonly CalculationMethod[] MethodOptions =
+    {
+        CalculationMethod.KemenagRI,
+        CalculationMethod.Muhammadiyah,
+        CalculationMethod.MWL,
+        CalculationMethod.UmmAlQura,
+        CalculationMethod.ISNA
+    };
+
+    private readonly SettingsStore _settingsStore;
+    private readonly AudioPlayerService _audioPlayer;
+    private readonly IpLocationClient _ipLocationClient;
+    private readonly Action<AppSettings> _onSaved;
+    private readonly CancellationTokenSource _windowCts = new();
+
+    private string _currentLanguage;
+    private string? _selectedCityId;
+    private string _selectedProvince = string.Empty;
+    private string _selectedCountryCode = "ID";
+    private bool _selectedIsIndonesia = true;
+    private bool _isLocationConfirmed;
+    private string? _customAudioPath;
+    private bool _isDetectingIp;
+    private bool _isPopulatingFields;
+
+    public SettingsWindow(
+        AppSettings currentSettings,
+        SettingsStore settingsStore,
+        AudioPlayerService audioPlayer,
+        IpLocationClient ipLocationClient,
+        Action<AppSettings> onSaved)
+    {
+        InitializeComponent();
+
+        if (currentSettings is null)
+        {
+            throw new ArgumentNullException(nameof(currentSettings));
+        }
+
+        _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
+        _audioPlayer = audioPlayer ?? throw new ArgumentNullException(nameof(audioPlayer));
+        _ipLocationClient = ipLocationClient ?? throw new ArgumentNullException(nameof(ipLocationClient));
+        _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
+
+        _currentLanguage = NormalizeLanguage(currentSettings.Language);
+        _customAudioPath = currentSettings.CustomAudioPath;
+
+        PopulateInitialValues(currentSettings);
+        ApplyLocalization(_currentLanguage);
+        UpdateStopAudioButton();
+
+        _audioPlayer.PlaybackStateChanged += OnAudioPlaybackStateChanged;
+        Closed += OnWindowClosed;
+    }
+
+    private void PopulateInitialValues(AppSettings settings)
+    {
+        _isPopulatingFields = true;
+        try
+        {
+            LocationInfo loc = settings.Location ?? LocationInfo.JakartaDefault();
+            _selectedCityId = loc.CityId;
+            _selectedProvince = loc.Province;
+            _selectedCountryCode = string.IsNullOrWhiteSpace(loc.CountryCode) ? "ID" : loc.CountryCode;
+            _selectedIsIndonesia = loc.IsIndonesia;
+            _isLocationConfirmed = loc.IsLocationConfirmed;
+
+            LocationNameTextBox.Text = loc.Name;
+            LatitudeTextBox.Text = loc.Latitude.ToString("F4", CultureInfo.InvariantCulture);
+            LongitudeTextBox.Text = loc.Longitude.ToString("F4", CultureInfo.InvariantCulture);
+            UtcOffsetTextBox.Text = loc.UtcOffsetMinutes.ToString(CultureInfo.InvariantCulture);
+
+            RefreshCityDropdown(string.Empty, _selectedCityId);
+
+            SilentModeCheckBox.IsChecked = settings.SilentMode;
+            AutoStartCheckBox.IsChecked = settings.AutoStart;
+
+            RebuildLanguageOptions(_currentLanguage);
+            RebuildPrePrayerOptions(_currentLanguage, AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes));
+            RebuildMethodOptions(_currentLanguage, settings.Method);
+            RebuildManualOffsetOptions(AppSettings.ClampManualOffset(settings.ManualOffsetMinutes));
+            UpdateCustomAudioDisplay();
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void ApplyLocalization(string lang)
+    {
+        Title = Strings.Get("SettingsTitle", lang);
+        LocationSectionHeader.Text = Strings.Get("SettingsLocationSection", lang);
+        DetectIpButtonText.Text = Strings.Get(_isDetectingIp ? "SettingsDetectingIp" : "SettingsDetectIpButton", lang);
+        IndonesianCityLabel.Text = Strings.Get("SettingsIndonesianCityLabel", lang);
+        CitySearchPlaceholder.Text = Strings.Get("SettingsSearchCityPlaceholder", lang);
+        CitySearchPlaceholder.Visibility = string.IsNullOrEmpty(CitySearchTextBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ManualCoordinatesLabel.Text = Strings.Get("SettingsManualCoordinatesLabel", lang);
+        LocationNameLabel.Text = Strings.Get("SettingsLocationNameLabel", lang);
+        LatitudeLabel.Text = Strings.Get("SettingsLatitudeLabel", lang);
+        LongitudeLabel.Text = Strings.Get("SettingsLongitudeLabel", lang);
+        UtcOffsetLabel.Text = Strings.Get("SettingsUtcOffsetLabel", lang);
+
+        AudioSectionHeader.Text = Strings.Get("SettingsAudioSection", lang);
+        SilentModeCheckBox.Content = Strings.Get("SettingsSilentModeLabel", lang);
+        CustomAudioLabel.Text = Strings.Get("SettingsCustomAudioLabel", lang);
+        BrowseAudioButtonText.Text = Strings.Get("SettingsBrowseAudioButton", lang);
+        TestAudioButtonText.Text = Strings.Get("SettingsTestAudioButton", lang);
+        StopAudioButtonText.Text = Strings.Get("PopupStopAudio", lang);
+        ClearAudioButtonText.Text = Strings.Get("SettingsClearAudioButton", lang);
+        PrePrayerLabel.Text = Strings.Get("SettingsPrePrayerLabel", lang);
+
+        ScheduleSectionHeader.Text = Strings.Get("SettingsScheduleSection", lang);
+        MethodLabel.Text = Strings.Get("SettingsMethodLabel", lang);
+        ManualOffsetLabel.Text = Strings.Get("SettingsManualOffsetLabel", lang);
+
+        GeneralSectionHeader.Text = Strings.Get("SettingsGeneralSection", lang);
+        LanguageLabel.Text = Strings.Get("SettingsLanguageLabel", lang);
+        AutoStartCheckBox.Content = Strings.Get("SettingsAutoStartLabel", lang);
+
+        CancelButton.Content = Strings.Get("CommonCancel", lang);
+        SaveButton.Content = Strings.Get("CommonSave", lang);
+        ValidationErrorTextBlock.Text = Strings.Get("SettingsValidationError", lang);
+
+        AutomationProperties.SetName(CitySearchTextBox, IndonesianCityLabel.Text);
+        AutomationProperties.SetName(CityComboBox, IndonesianCityLabel.Text);
+        AutomationProperties.SetName(LocationNameTextBox, LocationNameLabel.Text);
+        AutomationProperties.SetName(LatitudeTextBox, LatitudeLabel.Text);
+        AutomationProperties.SetName(LongitudeTextBox, LongitudeLabel.Text);
+        AutomationProperties.SetName(UtcOffsetTextBox, UtcOffsetLabel.Text);
+
+        UpdateCustomAudioDisplay();
+    }
+
+    private void RefreshCityDropdown(string query, string? preferredCityId)
+    {
+        IReadOnlyList<LocationInfo> matches = IndonesianCityCatalog.Search(query);
+        var items = new List<CityChoice>(matches.Count);
+        CityChoice? selected = null;
+
+        foreach (LocationInfo city in matches)
+        {
+            var choice = new CityChoice(city);
+            items.Add(choice);
+            if (!string.IsNullOrWhiteSpace(preferredCityId) &&
+                string.Equals(city.CityId, preferredCityId, StringComparison.OrdinalIgnoreCase))
+            {
+                selected = choice;
+            }
+        }
+
+        CityComboBox.ItemsSource = items;
+        if (selected is not null)
+        {
+            CityComboBox.SelectedItem = selected;
+        }
+    }
+
+    private void RebuildPrePrayerOptions(string lang, int selectedMinutes)
+    {
+        var items = new List<OptionItem<int>>(PrePrayerOptions.Length);
+        OptionItem<int>? selected = null;
+        string offLabel = Strings.Get("CommonOff", lang);
+        string minuteSuffix = Strings.Get("CommonMinuteSuffix", lang);
+
+        foreach (int mins in PrePrayerOptions)
+        {
+            string label = mins == 0 ? offLabel : $"{mins} {minuteSuffix}";
+            var item = new OptionItem<int>(mins, label);
+            items.Add(item);
+            if (mins == selectedMinutes)
+            {
+                selected = item;
+            }
+        }
+
+        PrePrayerComboBox.ItemsSource = items;
+        PrePrayerComboBox.SelectedItem = selected ?? items[0];
+    }
+
+    private void RebuildMethodOptions(string lang, CalculationMethod selectedMethod)
+    {
+        var items = new List<OptionItem<CalculationMethod>>(MethodOptions.Length);
+        OptionItem<CalculationMethod>? selected = null;
+
+        foreach (CalculationMethod method in MethodOptions)
+        {
+            var item = new OptionItem<CalculationMethod>(method, Strings.MethodLabel(method, lang));
+            items.Add(item);
+            if (method == selectedMethod)
+            {
+                selected = item;
+            }
+        }
+
+        MethodComboBox.ItemsSource = items;
+        MethodComboBox.SelectedItem = selected ?? items[0];
+    }
+
+    private void RebuildManualOffsetOptions(int selectedOffset)
+    {
+        var items = new List<OptionItem<int>>(21);
+        OptionItem<int>? selected = null;
+        string minuteSuffix = Strings.Get("CommonMinuteSuffix", _currentLanguage);
+
+        for (int offset = -10; offset <= 10; offset++)
+        {
+            string prefix = offset > 0 ? "+" : string.Empty;
+            string label = $"{prefix}{offset} {minuteSuffix}";
+            var item = new OptionItem<int>(offset, label);
+            items.Add(item);
+            if (offset == selectedOffset)
+            {
+                selected = item;
+            }
+        }
+
+        ManualOffsetComboBox.ItemsSource = items;
+        ManualOffsetComboBox.SelectedItem = selected ?? items[10];
+    }
+
+    private void RebuildLanguageOptions(string selectedLanguage)
+    {
+        var items = new List<OptionItem<string>>(2)
+        {
+            new("id", Strings.Get("SettingsLanguageId", selectedLanguage)),
+            new("en", Strings.Get("SettingsLanguageEn", selectedLanguage))
+        };
+
+        LanguageComboBox.ItemsSource = items;
+        LanguageComboBox.SelectedItem = string.Equals(selectedLanguage, "en", StringComparison.OrdinalIgnoreCase)
+            ? items[1]
+            : items[0];
+    }
+
+    private void UpdateCustomAudioDisplay()
+    {
+        if (string.IsNullOrWhiteSpace(_customAudioPath))
+        {
+            CustomAudioTextBox.Text = Strings.Get("SettingsCustomAudioDefault", _currentLanguage);
+            CustomAudioTextBox.ToolTip = null;
+            ClearAudioButton.IsEnabled = false;
+        }
+        else
+        {
+            CustomAudioTextBox.Text = Path.GetFileName(_customAudioPath);
+            CustomAudioTextBox.ToolTip = _customAudioPath;
+            ClearAudioButton.IsEnabled = true;
+        }
+    }
+
+    private void UpdateStopAudioButton()
+    {
+        StopAudioButton.Visibility = _audioPlayer.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnDetectIpClick(object sender, RoutedEventArgs e)
+    {
+        if (_isDetectingIp)
+        {
+            return;
+        }
+
+        _isDetectingIp = true;
+        DetectIpButton.IsEnabled = false;
+        DetectIpButtonText.Text = Strings.Get("SettingsDetectingIp", _currentLanguage);
+        IpStatusBanner.Visibility = Visibility.Collapsed;
+
+        LocationInfo? detected = null;
+        try
+        {
+            detected = await _ipLocationClient.DetectLocationAsync(_windowCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            _isDetectingIp = false;
+            if (!_windowCts.IsCancellationRequested)
+            {
+                DetectIpButton.IsEnabled = true;
+                DetectIpButtonText.Text = Strings.Get("SettingsDetectIpButton", _currentLanguage);
+            }
+        }
+
+        if (_windowCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (detected is null)
+        {
+            ShowIpStatus(success: false, Strings.Get("SettingsDetectIpFailed", _currentLanguage));
+            return;
+        }
+
+        ApplyDetectedOrSelectedLocation(detected);
+        ShowIpStatus(
+            success: true,
+            string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("SettingsDetectIpSuccess", _currentLanguage),
+                detected.Name));
+    }
+
+    private void ApplyDetectedOrSelectedLocation(LocationInfo location)
+    {
+        _isPopulatingFields = true;
+        try
+        {
+            _selectedCityId = location.CityId;
+            _selectedProvince = location.Province;
+            _selectedCountryCode = string.IsNullOrWhiteSpace(location.CountryCode) ? "ID" : location.CountryCode;
+            _selectedIsIndonesia = location.IsIndonesia;
+            _isLocationConfirmed = true;
+
+            LocationNameTextBox.Text = location.Name;
+            LatitudeTextBox.Text = location.Latitude.ToString("F4", CultureInfo.InvariantCulture);
+            LongitudeTextBox.Text = location.Longitude.ToString("F4", CultureInfo.InvariantCulture);
+            UtcOffsetTextBox.Text = location.UtcOffsetMinutes.ToString(CultureInfo.InvariantCulture);
+
+            if (!string.IsNullOrWhiteSpace(location.CityId))
+            {
+                RefreshCityDropdown(CitySearchTextBox.Text, location.CityId);
+            }
+            else
+            {
+                CityComboBox.SelectedItem = null;
+            }
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void ShowIpStatus(bool success, string message)
+    {
+        IpStatusBanner.Visibility = Visibility.Visible;
+        IpStatusTextBlock.Text = message;
+
+        if (success)
+        {
+            IpStatusBanner.SetResourceReference(Border.BackgroundProperty, "HighlightRowBrush");
+            IpStatusBanner.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            IpStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "HighlightTextBrush");
+            IpStatusIconPath.SetResourceReference(System.Windows.Shapes.Path.FillProperty, "HighlightTextBrush");
+            if (Application.Current?.TryFindResource("IconCheck") is Geometry checkGeo)
+            {
+                IpStatusIconPath.Data = checkGeo;
+            }
+        }
+        else
+        {
+            IpStatusBanner.SetResourceReference(Border.BackgroundProperty, "WarningBgBrush");
+            IpStatusBanner.SetResourceReference(Border.BorderBrushProperty, "WarningBorderBrush");
+            IpStatusTextBlock.SetResourceReference(TextBlock.ForegroundProperty, "WarningTextBrush");
+            IpStatusIconPath.SetResourceReference(System.Windows.Shapes.Path.FillProperty, "WarningTextBrush");
+            if (Application.Current?.TryFindResource("IconWarning") is Geometry warnGeo)
+            {
+                IpStatusIconPath.Data = warnGeo;
+            }
+        }
+    }
+
+    private void OnCitySearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        CitySearchPlaceholder.Visibility = string.IsNullOrEmpty(CitySearchTextBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        if (_isPopulatingFields)
+        {
+            return;
+        }
+
+        _isPopulatingFields = true;
+        try
+        {
+            RefreshCityDropdown(CitySearchTextBox.Text, _selectedCityId);
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void OnCitySelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isPopulatingFields || CityComboBox.SelectedItem is not CityChoice choice)
+        {
+            return;
+        }
+
+        ApplyDetectedOrSelectedLocation(choice.City);
+        ValidationBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnManualLocationFieldChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isPopulatingFields)
+        {
+            return;
+        }
+
+        // Clear catalog CityId when coordinates/name are manually edited so online queries do not fetch the prior city.
+        _selectedCityId = null;
+        _selectedProvince = string.Empty;
+        _selectedIsIndonesia = false;
+        _isLocationConfirmed = true;
+        ValidationBanner.Visibility = Visibility.Collapsed;
+
+        _isPopulatingFields = true;
+        try
+        {
+            CityComboBox.SelectedItem = null;
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void OnBrowseAudioClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = Strings.Get("SettingsCustomAudioLabel", _currentLanguage),
+            Filter = Strings.Get("SettingsAudioFilter", _currentLanguage),
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (!string.IsNullOrWhiteSpace(_customAudioPath))
+        {
+            string? initialDir = Path.GetDirectoryName(_customAudioPath);
+            if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
+            {
+                dialog.InitialDirectory = initialDir;
+            }
+        }
+
+        if (dialog.ShowDialog(this) == true)
+        {
+            _customAudioPath = dialog.FileName;
+            UpdateCustomAudioDisplay();
+        }
+    }
+
+    private void OnTestAudioClick(object sender, RoutedEventArgs e)
+    {
+        _audioPlayer.PlayPreview(_customAudioPath);
+    }
+
+    private void OnStopAudioClick(object sender, RoutedEventArgs e)
+    {
+        _audioPlayer.Stop();
+    }
+
+    private void OnClearAudioClick(object sender, RoutedEventArgs e)
+    {
+        _customAudioPath = null;
+        UpdateCustomAudioDisplay();
+    }
+
+    private void OnLanguageSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isPopulatingFields || LanguageComboBox.SelectedItem is not OptionItem<string> selectedLang)
+        {
+            return;
+        }
+
+        string nextLang = NormalizeLanguage(selectedLang.Value);
+        if (string.Equals(nextLang, _currentLanguage, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _currentLanguage = nextLang;
+
+        int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
+        CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
+            ? methodItem.Value
+            : CalculationMethod.KemenagRI;
+        int manualOffset = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0;
+
+        _isPopulatingFields = true;
+        try
+        {
+            RebuildLanguageOptions(_currentLanguage);
+            RebuildPrePrayerOptions(_currentLanguage, prePrayer);
+            RebuildMethodOptions(_currentLanguage, method);
+            RebuildManualOffsetOptions(manualOffset);
+            ApplyLocalization(_currentLanguage);
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void OnSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (!TryBuildValidatedSettings(out AppSettings? updated) || updated is null)
+        {
+            ValidationErrorTextBlock.Text = Strings.Get("SettingsValidationError", _currentLanguage);
+            ValidationBanner.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ValidationBanner.Visibility = Visibility.Collapsed;
+        _settingsStore.Save(updated);
+
+        try
+        {
+            AutoStartService.SetEnabled(updated.AutoStart);
+        }
+        catch
+        {
+            // Keep saved setting even if HKCU Run write is blocked by endpoint policy.
+        }
+
+        _onSaved(updated);
+        DialogResult = true;
+        Close();
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
+    }
+
+    private bool TryBuildValidatedSettings(out AppSettings? settings)
+    {
+        settings = null;
+
+        string name = LocationNameTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        if (!TryParseCoordinate(LatitudeTextBox.Text, out double latitude) ||
+            double.IsNaN(latitude) ||
+            double.IsInfinity(latitude) ||
+            latitude < -90.0 ||
+            latitude > 90.0)
+        {
+            return false;
+        }
+
+        if (!TryParseCoordinate(LongitudeTextBox.Text, out double longitude) ||
+            double.IsNaN(longitude) ||
+            double.IsInfinity(longitude) ||
+            longitude < -180.0 ||
+            longitude > 180.0)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(UtcOffsetTextBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int utcOffsetMinutes) ||
+            utcOffsetMinutes < -720 ||
+            utcOffsetMinutes > 840)
+        {
+            return false;
+        }
+
+        int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
+        CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
+            ? methodItem.Value
+            : CalculationMethod.KemenagRI;
+        int manualOffset = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0;
+
+        settings = new AppSettings
+        {
+            Location = new LocationInfo
+            {
+                Name = name,
+                Province = _selectedProvince,
+                CountryCode = string.IsNullOrWhiteSpace(_selectedCountryCode) ? "ID" : _selectedCountryCode,
+                CityId = _selectedCityId,
+                Latitude = latitude,
+                Longitude = longitude,
+                UtcOffsetMinutes = utcOffsetMinutes,
+                IsIndonesia = _selectedIsIndonesia,
+                IsLocationConfirmed = _isLocationConfirmed
+            },
+            SilentMode = SilentModeCheckBox.IsChecked == true,
+            CustomAudioPath = string.IsNullOrWhiteSpace(_customAudioPath) ? null : _customAudioPath,
+            PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(prePrayer),
+            Method = method,
+            ManualOffsetMinutes = AppSettings.ClampManualOffset(manualOffset),
+            Language = _currentLanguage,
+            AutoStart = AutoStartCheckBox.IsChecked == true
+        };
+
+        return true;
+    }
+
+    private static bool TryParseCoordinate(string raw, out double value)
+    {
+        string trimmed = (raw ?? string.Empty).Trim();
+        if (double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+        {
+            return true;
+        }
+
+        string normalized = trimmed.Replace(',', '.');
+        return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static string NormalizeLanguage(string? language) =>
+        !string.IsNullOrWhiteSpace(language) &&
+        language!.Trim().StartsWith("en", StringComparison.OrdinalIgnoreCase)
+            ? "en"
+            : "id";
+
+    private void OnAudioPlaybackStateChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(new Action(UpdateStopAudioButton));
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _audioPlayer.PlaybackStateChanged -= OnAudioPlaybackStateChanged;
+        _windowCts.Cancel();
+        _windowCts.Dispose();
+    }
+
+    private sealed class CityChoice
+    {
+        public CityChoice(LocationInfo city)
+        {
+            City = city;
+            DisplayName = string.IsNullOrWhiteSpace(city.Province)
+                ? city.Name
+                : $"{city.Name}, {city.Province}";
+        }
+
+        public LocationInfo City { get; }
+        public string DisplayName { get; }
+    }
+
+    private sealed class OptionItem<T>
+    {
+        public OptionItem(T value, string label)
+        {
+            Value = value;
+            Label = label;
+        }
+
+        public T Value { get; }
+        public string Label { get; }
+    }
+}
