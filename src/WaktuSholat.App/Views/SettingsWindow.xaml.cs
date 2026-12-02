@@ -548,7 +548,6 @@ public partial class SettingsWindow : Window
         }
 
         _onSaved(updated);
-        DialogResult = true;
         Close();
     }
 
