@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
     private const string ManualCountrySentinel = "__MANUAL__";
 
     private static readonly int[] PrePrayerOptions = { 0, 5, 10, 15, 30 };
+    private static readonly int[] EndingSoonOptions = { 0, 5, 10, 15, 20, 30 };
     private static readonly int[] NotificationDurationOptions = { 5, 10, 15, 30, 60, 0 };
     private static readonly CalculationMethod[] MethodOptions =
     {
@@ -122,6 +123,7 @@ public partial class SettingsWindow : Window
 
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes));
+            RebuildEndingSoonOptions(_currentLanguage, AppSettings.NormalizeEndingSoonMinutes(settings.EndingSoonMinutes));
             RebuildNotificationDurationOptions(_currentLanguage, AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds));
             RebuildMethodOptions(_currentLanguage, settings.Method);
             RebuildManualOffsetOptions(AppSettings.ClampManualOffset(settings.ManualOffsetMinutes));
@@ -159,6 +161,7 @@ public partial class SettingsWindow : Window
         StopAudioButtonText.Text = Strings.Get("PopupStopAudio", lang);
         ClearAudioButtonText.Text = Strings.Get("SettingsClearAudioButton", lang);
         PrePrayerLabel.Text = Strings.Get("SettingsPrePrayerLabel", lang);
+        EndingSoonLabel.Text = Strings.Get("SettingsEndingSoonLabel", lang);
         NotificationDurationLabel.Text = Strings.Get("SettingsNotificationDurationLabel", lang);
 
         ScheduleSectionHeader.Text = Strings.Get("SettingsScheduleSection", lang);
@@ -207,6 +210,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(UtcOffsetTextBox, UtcOffsetLabel.Text);
         AutomationProperties.SetName(CustomAudioTextBox, CustomAudioLabel.Text);
         AutomationProperties.SetName(PrePrayerComboBox, PrePrayerLabel.Text);
+        AutomationProperties.SetName(EndingSoonComboBox, EndingSoonLabel.Text);
         AutomationProperties.SetName(NotificationDurationComboBox, NotificationDurationLabel.Text);
         AutomationProperties.SetName(MethodComboBox, MethodLabel.Text);
         AutomationProperties.SetName(ManualOffsetComboBox, ManualOffsetLabel.Text);
@@ -366,6 +370,30 @@ public partial class SettingsWindow : Window
 
         PrePrayerComboBox.ItemsSource = items;
         PrePrayerComboBox.SelectedItem = selected ?? items[0];
+    }
+
+    private void RebuildEndingSoonOptions(string lang, int selectedMinutes)
+    {
+        var items = new List<OptionItem<int>>(EndingSoonOptions.Length);
+        OptionItem<int>? selected = null;
+        string offLabel = Strings.Get("CommonOff", lang);
+        string format = Strings.Get("SettingsEndingSoonOptionFormat", lang);
+
+        foreach (int mins in EndingSoonOptions)
+        {
+            string label = mins == 0
+                ? offLabel
+                : string.Format(CultureInfo.InvariantCulture, format, mins);
+            var item = new OptionItem<int>(mins, label);
+            items.Add(item);
+            if (mins == selectedMinutes)
+            {
+                selected = item;
+            }
+        }
+
+        EndingSoonComboBox.ItemsSource = items;
+        EndingSoonComboBox.SelectedItem = selected ?? items[3];
     }
 
     private void RebuildNotificationDurationOptions(string lang, int selectedSeconds)
@@ -1065,6 +1093,7 @@ public partial class SettingsWindow : Window
         _currentLanguage = nextLang;
 
         int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
+        int endingSoon = EndingSoonComboBox.SelectedItem is OptionItem<int> endItem ? endItem.Value : 15;
         int notificationDuration = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15;
         CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
             ? methodItem.Value
@@ -1083,6 +1112,7 @@ public partial class SettingsWindow : Window
                 _selectedCityId);
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, prePrayer);
+            RebuildEndingSoonOptions(_currentLanguage, endingSoon);
             RebuildNotificationDurationOptions(_currentLanguage, notificationDuration);
             RebuildMethodOptions(_currentLanguage, method);
             RebuildManualOffsetOptions(manualOffset);
@@ -1138,6 +1168,7 @@ public partial class SettingsWindow : Window
         || ProvinceComboBox.IsDropDownOpen
         || CityComboBox.IsDropDownOpen
         || PrePrayerComboBox.IsDropDownOpen
+        || EndingSoonComboBox.IsDropDownOpen
         || NotificationDurationComboBox.IsDropDownOpen
         || MethodComboBox.IsDropDownOpen
         || ManualOffsetComboBox.IsDropDownOpen
@@ -1179,6 +1210,7 @@ public partial class SettingsWindow : Window
         }
 
         int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
+        int endingSoon = EndingSoonComboBox.SelectedItem is OptionItem<int> endItem ? endItem.Value : 15;
         int notificationDuration = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15;
         CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
             ? methodItem.Value
@@ -1202,6 +1234,7 @@ public partial class SettingsWindow : Window
             SilentMode = SilentModeCheckBox.IsChecked == true,
             CustomAudioPath = string.IsNullOrWhiteSpace(_customAudioPath) ? null : _customAudioPath,
             PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(prePrayer),
+            EndingSoonMinutes = AppSettings.NormalizeEndingSoonMinutes(endingSoon),
             NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(notificationDuration),
             Method = method,
             ManualOffsetMinutes = AppSettings.ClampManualOffset(manualOffset),

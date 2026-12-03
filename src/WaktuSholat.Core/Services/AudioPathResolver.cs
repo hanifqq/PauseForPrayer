@@ -29,7 +29,7 @@ public static class AudioPathResolver
             return AudioPlaybackTarget.None;
         }
 
-        if (alertType == AlertType.PrePrayer)
+        if (alertType == AlertType.PrePrayer || alertType == AlertType.EndingSoon)
         {
             return AudioPlaybackTarget.BuiltInChime;
         }

@@ -142,7 +142,7 @@ public class ProvidersAndScheduleServiceTests
         Assert.Equal(6, day.HijriDate.Month);
         Assert.Equal(1448, day.HijriDate.Year);
         Assert.Equal("Jumada al-Akhirah", day.HijriDate.MonthNameEn);
-        Assert.Equal("Jumadil Akhir", day.HijriDate.MonthNameId);
+        Assert.Equal("Jumadilakhir", day.HijriDate.MonthNameId);
     }
 
     [Fact]

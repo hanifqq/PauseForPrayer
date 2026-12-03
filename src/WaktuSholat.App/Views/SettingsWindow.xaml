@@ -689,7 +689,7 @@
                             </Button>
                         </StackPanel>
 
-                        <Grid>
+                        <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="16" />
@@ -707,6 +707,24 @@
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="EndingSoonLabel"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <ComboBox x:Name="EndingSoonComboBox"
+                                          DisplayMemberPath="Label" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
                                 <TextBlock x:Name="NotificationDurationLabel"
                                            FontSize="12"
                                            FontWeight="SemiBold"

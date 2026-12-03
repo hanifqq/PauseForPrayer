@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using WaktuSholat.Core.Calculation;
 using WaktuSholat.Core.Localization;
 using WaktuSholat.Core.Models;
 using WaktuSholat.Core.Services;
@@ -193,6 +194,87 @@ public class SchedulerAndCountdownTests
         Assert.Single(dec3Exact);
         scheduler.ResetDailyHistory(date.AddDays(1));
         Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 12, 3, 4, 6, 20), tomorrow, settings));
+    }
+
+    [Fact]
+    public void NotificationScheduler_FiresEndingSoonBeforeEachPrayerWindowEnds()
+    {
+        var date = new DateTime(2026, 12, 3);
+        var today = CreateSchedule(date);
+        var settings = AppSettings.CreateDefault();
+        settings.PrePrayerMinutes = 0;
+        settings.EndingSoonMinutes = 15;
+
+        var scheduler = new NotificationScheduler();
+
+        // Isya ends at Subuh (04:06 -> 03:51)
+        var isyaEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 3, 51, 10), today, settings);
+        var isyaEv = Assert.Single(isyaEnd);
+        Assert.Equal(PrayerName.Isya, isyaEv.Prayer);
+        Assert.Equal(AlertType.EndingSoon, isyaEv.AlertType);
+        Assert.Equal("2026-12-03:Isya:End", isyaEv.DedupKey);
+
+        // Subuh ends at Syuruq (05:25 -> 05:10)
+        var subuhEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 5, 10, 10), today, settings);
+        Assert.Equal(PrayerName.Subuh, Assert.Single(subuhEnd).Prayer);
+
+        // Dzuhur ends at Ashar (15:10 -> 14:55)
+        var dzuhurEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 14, 55, 10), today, settings);
+        Assert.Equal(PrayerName.Dzuhur, Assert.Single(dzuhurEnd).Prayer);
+
+        // Ashar ends at Maghrib (17:58 -> 17:43) and dedups
+        var asharEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 17, 43, 15), today, settings);
+        var asharEv = Assert.Single(asharEnd);
+        Assert.Equal(PrayerName.Ashar, asharEv.Prayer);
+        Assert.Equal(AlertType.EndingSoon, asharEv.AlertType);
+        Assert.Equal("2026-12-03:Ashar:End", asharEv.DedupKey);
+        Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 12, 3, 17, 43, 30), today, settings));
+
+        // Maghrib ends at Isya (19:13 -> 18:58), wake grace emits ForceSilent = true
+        var maghribEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 18, 59, 0), today, settings, isWakeFromSleep: true);
+        var maghribEv = Assert.Single(maghribEnd);
+        Assert.Equal(PrayerName.Maghrib, maghribEv.Prayer);
+        Assert.Equal(AlertType.EndingSoon, maghribEv.AlertType);
+        Assert.True(maghribEv.ForceSilent);
+
+        // EndingSoonMinutes = 0 disables ending-soon reminders.
+        var nextDay = CreateSchedule(date.AddDays(1));
+        settings.EndingSoonMinutes = 0;
+        Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 12, 4, 17, 43, 15), nextDay, settings));
+    }
+
+    [Fact]
+    public void Strings_IndonesianFollowsKbbiSpelling()
+    {
+        Assert.Equal("Imsak", Strings.PrayerLabel(PrayerName.Imsak, "id"));
+        Assert.Equal("Subuh", Strings.PrayerLabel(PrayerName.Subuh, "id"));
+        Assert.Equal("Syuruk", Strings.PrayerLabel(PrayerName.Syuruq, "id"));
+        Assert.Equal("Duha", Strings.PrayerLabel(PrayerName.Dhuha, "id"));
+        Assert.Equal("Zuhur", Strings.PrayerLabel(PrayerName.Dzuhur, "id"));
+        Assert.Equal("Asar", Strings.PrayerLabel(PrayerName.Ashar, "id"));
+        Assert.Equal("Magrib", Strings.PrayerLabel(PrayerName.Maghrib, "id"));
+        Assert.Equal("Isya", Strings.PrayerLabel(PrayerName.Isya, "id"));
+
+        string hijriText = HijriDateFormatter.Format(HijriDateFormatter.FromGregorian(new DateTime(2026, 12, 3)), "id");
+        Assert.Contains("Jumadilakhir", hijriText);
+
+        string[] nonKbbiTerms =
+        {
+            "sholat", "adzan", "dzuhur", "ashar", "maghrib",
+            "dhuha", "syuruq", "manifest", "offline", "online",
+            "pra-waktu", "file"
+        };
+
+        foreach (string key in Strings.AllKeys)
+        {
+            string idText = Strings.Get(key, "id");
+            foreach (string forbidden in nonKbbiTerms)
+            {
+                Assert.False(
+                    idText.IndexOf(forbidden, StringComparison.OrdinalIgnoreCase) >= 0,
+                    $"Non-KBBI term '{forbidden}' found in Indonesian string '{key}': '{idText}'.");
+            }
+        }
     }
 
     [Fact]

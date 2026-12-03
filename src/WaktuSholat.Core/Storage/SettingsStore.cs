@@ -62,6 +62,7 @@ public sealed class SettingsStore
         }
 
         settings.PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes);
+        settings.EndingSoonMinutes = AppSettings.NormalizeEndingSoonMinutes(settings.EndingSoonMinutes);
         settings.NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds);
         settings.ManualOffsetMinutes = AppSettings.ClampManualOffset(settings.ManualOffsetMinutes);
         settings.UpdateFeedUrl = string.IsNullOrWhiteSpace(settings.UpdateFeedUrl)
@@ -90,6 +91,7 @@ public sealed class SettingsStore
             SilentMode = source.SilentMode,
             CustomAudioPath = source.CustomAudioPath,
             PrePrayerMinutes = source.PrePrayerMinutes,
+            EndingSoonMinutes = source.EndingSoonMinutes,
             NotificationDurationSeconds = source.NotificationDurationSeconds,
             Method = source.Method,
             ManualOffsetMinutes = source.ManualOffsetMinutes,

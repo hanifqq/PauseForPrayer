@@ -12,6 +12,9 @@ public class AudioPathResolverTests
     [InlineData(false, true, AlertType.ExactTime, true, AudioPlaybackTarget.None)]
     [InlineData(true, true, AlertType.PrePrayer, true, AudioPlaybackTarget.None)]
     [InlineData(false, false, AlertType.PrePrayer, true, AudioPlaybackTarget.BuiltInChime)]
+    [InlineData(true, false, AlertType.EndingSoon, true, AudioPlaybackTarget.None)]
+    [InlineData(false, true, AlertType.EndingSoon, true, AudioPlaybackTarget.None)]
+    [InlineData(false, false, AlertType.EndingSoon, true, AudioPlaybackTarget.BuiltInChime)]
     [InlineData(false, false, AlertType.ExactTime, false, AudioPlaybackTarget.BuiltInChime)] // Review Focus #3
     [InlineData(false, false, AlertType.ExactTime, true, AudioPlaybackTarget.CustomFile)]
     public void Resolve_EnforcesSilenceAndSafeFallback(

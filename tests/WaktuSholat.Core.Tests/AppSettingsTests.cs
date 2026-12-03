@@ -11,6 +11,7 @@ public class AppSettingsTests
         var s = AppSettings.CreateDefault();
         Assert.True(s.SilentMode);
         Assert.Equal(10, s.PrePrayerMinutes);
+        Assert.Equal(15, s.EndingSoonMinutes);
         Assert.Equal(15, s.NotificationDurationSeconds);
         Assert.Equal(CalculationMethod.KemenagRI, s.Method);
         Assert.Equal(0, s.ManualOffsetMinutes);
@@ -38,6 +39,19 @@ public class AppSettingsTests
     [InlineData(12, 10)]
     public void NormalizePrePrayerMinutes_FallsBackToValidPreset(int input, int expected)
         => Assert.Equal(expected, AppSettings.NormalizePrePrayerMinutes(input));
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(5, 5)]
+    [InlineData(10, 10)]
+    [InlineData(15, 15)]
+    [InlineData(20, 20)]
+    [InlineData(30, 30)]
+    [InlineData(-1, 15)]
+    [InlineData(7, 15)]
+    [InlineData(45, 15)]
+    public void NormalizeEndingSoonMinutes_FallsBackToDefaultPreset(int input, int expected)
+        => Assert.Equal(expected, AppSettings.NormalizeEndingSoonMinutes(input));
 
     [Theory]
     [InlineData(0, 0)]

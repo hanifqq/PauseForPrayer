@@ -28,7 +28,8 @@ public enum PrayerName
 public enum AlertType
 {
     PrePrayer,
-    ExactTime
+    ExactTime,
+    EndingSoon
 }
 
 public enum ScheduleSource
@@ -194,6 +195,9 @@ public sealed class AppSettings
     public int PrePrayerMinutes { get; set; } = 10;
 
     [DataMember]
+    public int EndingSoonMinutes { get; set; } = 15;
+
+    [DataMember]
     public int NotificationDurationSeconds { get; set; } = 15;
 
     [DataMember]
@@ -221,6 +225,7 @@ public sealed class AppSettings
         Location = LocationInfo.JakartaDefault();
         SilentMode = true;
         PrePrayerMinutes = 10;
+        EndingSoonMinutes = 15;
         NotificationDurationSeconds = 15;
         Method = CalculationMethod.KemenagRI;
         ManualOffsetMinutes = 0;
@@ -239,6 +244,12 @@ public sealed class AppSettings
     {
         0 or 5 or 10 or 15 or 30 => minutes,
         _ => 10
+    };
+
+    public static int NormalizeEndingSoonMinutes(int minutes) => minutes switch
+    {
+        0 or 5 or 10 or 15 or 20 or 30 => minutes,
+        _ => 15
     };
 
     public static int NormalizeNotificationDurationSeconds(int seconds) => seconds switch

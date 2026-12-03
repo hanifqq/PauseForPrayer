@@ -206,7 +206,7 @@ try {
         version     = $Version
         downloadUrl = $downloadUrl
         sha256      = $sha256
-        notes       = "Waktu Sholat Desktop v$Version"
+        notes       = "Waktu Salat Desktop v$Version"
     }
     $manifestJson = ($manifestObject | ConvertTo-Json -Depth 2)
     $manifestPath = Join-Path $repoRoot 'dist\latest.json'

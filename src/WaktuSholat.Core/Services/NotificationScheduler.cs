@@ -39,6 +39,15 @@ public sealed class NotificationScheduler
         PrayerName.Isya
     };
 
+    private static readonly (PrayerName Prayer, PrayerName EndBoundary)[] ObligatoryPrayerEnds =
+    {
+        (PrayerName.Isya, PrayerName.Subuh),
+        (PrayerName.Subuh, PrayerName.Syuruq),
+        (PrayerName.Dzuhur, PrayerName.Ashar),
+        (PrayerName.Ashar, PrayerName.Maghrib),
+        (PrayerName.Maghrib, PrayerName.Isya)
+    };
+
     private static readonly TimeSpan NormalGraceWindow = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan WakeGraceWindow = TimeSpan.FromSeconds(120);
 
@@ -96,6 +105,25 @@ public sealed class NotificationScheduler
                     graceWindow,
                     isWakeFromSleep,
                     events);
+            }
+
+            if (settings.EndingSoonMinutes > 0)
+            {
+                TimeSpan leadTime = TimeSpan.FromMinutes(settings.EndingSoonMinutes);
+                foreach ((PrayerName prayer, PrayerName endBoundary) in ObligatoryPrayerEnds)
+                {
+                    DateTime endAt = scheduleDate.Add(today.GetTime(endBoundary));
+                    DateTime remindAt = endAt - leadTime;
+                    TryProcessCandidate(
+                        now,
+                        scheduleDate,
+                        prayer,
+                        AlertType.EndingSoon,
+                        remindAt,
+                        graceWindow,
+                        isWakeFromSleep,
+                        events);
+                }
             }
         }
 
@@ -179,7 +207,12 @@ public sealed class NotificationScheduler
 
     private static string FormatDedupKey(DateTime scheduleDate, PrayerName prayer, AlertType alertType)
     {
-        string suffix = alertType == AlertType.PrePrayer ? "Pre" : "Exact";
+        string suffix = alertType switch
+        {
+            AlertType.PrePrayer => "Pre",
+            AlertType.EndingSoon => "End",
+            _ => "Exact"
+        };
         return string.Format(
             CultureInfo.InvariantCulture,
             "{0:yyyy-MM-dd}:{1}:{2}",

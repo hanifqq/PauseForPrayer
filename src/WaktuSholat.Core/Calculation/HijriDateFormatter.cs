@@ -10,18 +10,18 @@ public static class HijriDateFormatter
 
     private static readonly string[] IndonesianMonths =
     {
-        "Muharram",
+        "Muharam",
         "Safar",
-        "Rabiul Awal",
-        "Rabiul Akhir",
-        "Jumadil Awal",
-        "Jumadil Akhir",
+        "Rabiulawal",
+        "Rabiulakhir",
+        "Jumadilawal",
+        "Jumadilakhir",
         "Rajab",
-        "Syaban",
-        "Ramadhan",
+        "Syakban",
+        "Ramadan",
         "Syawal",
-        "Dzulqaidah",
-        "Dzulhijjah"
+        "Zulkaidah",
+        "Zulhijah"
     };
 
     private static readonly string[] EnglishMonths =

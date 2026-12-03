@@ -630,12 +630,84 @@ public sealed class TrayController : IDisposable
             _settings,
             isWakeFromSleep: false);
 
+        HandlePrayerAlerts(alerts);
+
+        UpdateTrayTooltip(now);
+    }
+
+    private void HandlePrayerAlerts(IReadOnlyList<PrayerAlertEvent> alerts)
+    {
+        if (alerts.Count == 0)
+        {
+            return;
+        }
+
+        PrayerAlertEvent? endingAlert = null;
+        PrayerAlertEvent? preAlert = null;
+        foreach (PrayerAlertEvent candidate in alerts)
+        {
+            if (candidate.AlertType == AlertType.EndingSoon && endingAlert is null)
+            {
+                endingAlert = candidate;
+            }
+            else if (candidate.AlertType == AlertType.PrePrayer && preAlert is null)
+            {
+                preAlert = candidate;
+            }
+        }
+
+        if (endingAlert is not null && preAlert is not null)
+        {
+            _audioPlayer.PlayForAlert(
+                _settings.SilentMode,
+                endingAlert.ForceSilent && preAlert.ForceSilent,
+                AlertType.EndingSoon,
+                _settings.CustomAudioPath);
+
+            string lang = _settings.Language;
+            string endingLabel = Strings.PrayerLabel(endingAlert.Prayer, lang);
+            string nextLabel = Strings.PrayerLabel(preAlert.Prayer, lang);
+            DateTime endTime = endingAlert.ScheduledAt.AddMinutes(_settings.EndingSoonMinutes);
+            string endTimeText = string.Format(CultureInfo.InvariantCulture, "{0:HH:mm}", endTime);
+
+            string title = string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("ToastEndingSoonTitle", lang),
+                endingLabel);
+            string body = string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("ToastEndingSoonCombinedBody", lang),
+                _settings.EndingSoonMinutes,
+                endingLabel,
+                nextLabel,
+                endTimeText);
+
+            ToastNotificationWindow.ShowToast(
+                title,
+                body,
+                Strings.Get("ToastStopAudio", lang),
+                Strings.Get("CommonClose", lang),
+                showStopAudio: false,
+                _themeService.IsLightTheme,
+                ShowPopup,
+                () => _audioPlayer.Stop(),
+                _settings.NotificationDurationSeconds);
+
+            foreach (PrayerAlertEvent remaining in alerts)
+            {
+                if (!ReferenceEquals(remaining, endingAlert) && !ReferenceEquals(remaining, preAlert))
+                {
+                    HandlePrayerAlert(remaining);
+                }
+            }
+
+            return;
+        }
+
         foreach (PrayerAlertEvent alert in alerts)
         {
             HandlePrayerAlert(alert);
         }
-
-        UpdateTrayTooltip(now);
     }
 
     private void HandlePrayerAlert(PrayerAlertEvent alert)
@@ -648,15 +720,16 @@ public sealed class TrayController : IDisposable
 
         string lang = _settings.Language;
         string prayerLabel = Strings.PrayerLabel(alert.Prayer, lang);
-        string prayerTime = string.Format(
-            CultureInfo.InvariantCulture,
-            "{0:HH:mm}",
-            alert.ScheduledAt);
 
         string title;
         string body;
         if (alert.AlertType == AlertType.PrePrayer)
         {
+            DateTime targetTime = alert.ScheduledAt.AddMinutes(_settings.PrePrayerMinutes);
+            string targetTimeText = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:HH:mm}",
+                targetTime);
             title = string.Format(
                 CultureInfo.InvariantCulture,
                 Strings.Get("ToastPrePrayerTitle", lang),
@@ -666,10 +739,32 @@ public sealed class TrayController : IDisposable
                 Strings.Get("ToastPrePrayerBody", lang),
                 _settings.PrePrayerMinutes,
                 prayerLabel,
-                prayerTime);
+                targetTimeText);
+        }
+        else if (alert.AlertType == AlertType.EndingSoon)
+        {
+            DateTime endTime = alert.ScheduledAt.AddMinutes(_settings.EndingSoonMinutes);
+            string endTimeText = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:HH:mm}",
+                endTime);
+            title = string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("ToastEndingSoonTitle", lang),
+                prayerLabel);
+            body = string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("ToastEndingSoonBody", lang),
+                _settings.EndingSoonMinutes,
+                prayerLabel,
+                endTimeText);
         }
         else
         {
+            string prayerTime = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:HH:mm}",
+                alert.ScheduledAt);
             title = string.Format(
                 CultureInfo.InvariantCulture,
                 Strings.Get("ToastExactTimeTitle", lang),
@@ -947,10 +1042,7 @@ public sealed class TrayController : IDisposable
                 _settings,
                 isWakeFromSleep: true);
 
-            foreach (PrayerAlertEvent alert in wakeAlerts)
-            {
-                HandlePrayerAlert(alert);
-            }
+            HandlePrayerAlerts(wakeAlerts);
 
             UpdateTrayTooltip(DateTime.Now);
 

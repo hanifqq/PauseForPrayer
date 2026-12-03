@@ -4,12 +4,12 @@
 
 [Setup]
 AppId={{9E5B3A8C-7D1F-4F2A-8C9E-31A4D8B90E12}
-AppName=Waktu Sholat
+AppName=Waktu Salat
 AppVersion={#AppVersion}
-AppPublisher=Waktu Sholat
+AppPublisher=Waktu Salat
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\WaktuSholat
-DefaultGroupName=Waktu Sholat
+DefaultGroupName=Waktu Salat
 DisableProgramGroupPage=yes
 OutputDir=..\dist
 OutputBaseFilename=WaktuSholat-Setup
@@ -33,14 +33,14 @@ Source: "..\src\WaktuSholat.App\bin\Release\net48\*.exe.config"; DestDir: "{app}
 Source: "generated\locations.txt"; Flags: dontcopy
 
 [Icons]
-Name: "{group}\Waktu Sholat"; Filename: "{app}\WaktuSholat.exe"
+Name: "{group}\Waktu Salat"; Filename: "{app}\WaktuSholat.exe"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WaktuSholat"; ValueData: """{app}\WaktuSholat.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WaktuSholat"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\WaktuSholat.exe"; Description: "Jalankan Waktu Sholat"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\WaktuSholat.exe"; Description: "Jalankan Waktu Salat"; Flags: nowait postinstall skipifsilent
 
 [Code]
 type
@@ -192,7 +192,7 @@ begin
   if AutoIpRadio.Checked then
   begin
     SelectedCityKey := '';
-    SelectedSummaryText := 'Deteksi otomatis lewat IP saat pertama dijalankan';
+    SelectedSummaryText := 'Deteksi otomatis melalui IP saat pertama kali dijalankan';
   end
   else
   begin
@@ -373,7 +373,7 @@ begin
 
   LocationPage := CreateCustomPage(
     wpSelectTasks,
-    'Pilih Lokasi Sholat',
+    'Pilih Lokasi Salat',
     'Pilih negara, provinsi, dan kabupaten/kota agar jadwal langsung akurat saat aplikasi berjalan pertama kali.');
 
   ChooseLocationRadio := TNewRadioButton.Create(LocationPage);
@@ -432,7 +432,7 @@ begin
   AutoIpRadio.Left := 0;
   AutoIpRadio.Top := CityCombo.Top + CityCombo.Height + ScaleY(12);
   AutoIpRadio.Width := LocationPage.SurfaceWidth;
-  AutoIpRadio.Caption := 'Deteksi otomatis lewat IP saat pertama dijalankan';
+  AutoIpRadio.Caption := 'Deteksi otomatis melalui IP saat pertama kali dijalankan';
   AutoIpRadio.OnClick := @OnLocationModeClick;
 
   LocationSelectedLabel := TNewStaticText.Create(LocationPage);
