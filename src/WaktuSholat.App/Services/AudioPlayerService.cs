@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Media;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Threading;
 using WaktuSholat.Core.Models;
 using WaktuSholat.Core.Services;
@@ -12,14 +14,16 @@ namespace WaktuSholat.App.Services;
 public sealed class AudioPlayerService : IDisposable
 {
     private const string EmbeddedChimeResourceName = "WaktuSholat.App.Assets.soft-chime.wav";
+    private const string MciAlias = "waktusholat_audio";
 
     private readonly Dispatcher _dispatcher;
+    private readonly DispatcherTimer _pollTimer;
     private readonly object _sync = new();
     private readonly object _chimeExtractSync = new();
-    private MediaPlayer? _player;
+    private SoundPlayer? _soundPlayer;
+    private DateTime _soundPlayerEndUtc;
     private string? _cachedChimePath;
-    private int _playbackGeneration;
-    private bool _isCurrentCustom;
+    private bool _usingMci;
     private bool _isPlaying;
     private bool _disposed;
 
@@ -31,6 +35,11 @@ public sealed class AudioPlayerService : IDisposable
     public AudioPlayerService(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _pollTimer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
+        _pollTimer.Tick += OnPollTick;
     }
 
     public bool IsPlaying
@@ -109,14 +118,8 @@ public sealed class AudioPlayerService : IDisposable
         _disposed = true;
         RunOnDispatcher(() =>
         {
+            _pollTimer.Tick -= OnPollTick;
             StopInternal(notify: true);
-            if (_player is not null)
-            {
-                _player.MediaEnded -= OnMediaEnded;
-                _player.MediaFailed -= OnMediaFailed;
-                _player.Close();
-                _player = null;
-            }
         });
     }
 
@@ -144,116 +147,57 @@ public sealed class AudioPlayerService : IDisposable
             return;
         }
 
+        StopPlaybackResources();
+
         try
         {
-            MediaPlayer player = EnsurePlayer();
-            player.Stop();
-            player.Close();
+            string safePath = filePath.Replace("\"", string.Empty);
+            bool isWav = safePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase);
 
-            int generation;
-            lock (_sync)
+            uint openErr = SendMci($"open \"{safePath}\" type mpegvideo alias {MciAlias}");
+            if (openErr != 0 && isWav)
             {
-                _playbackGeneration++;
-                generation = _playbackGeneration;
-                _isCurrentCustom = isCustom;
+                CloseMci();
+                openErr = SendMci($"open \"{safePath}\" type waveaudio alias {MciAlias}");
             }
 
-            player.Open(new Uri(filePath, UriKind.Absolute));
-            player.Play();
-
-            // Guard against synchronous MediaFailed inside Open/Play before setting IsPlaying.
-            bool notifyStarted = false;
-            lock (_sync)
+            if (openErr == 0)
             {
-                if (_playbackGeneration == generation)
+                uint playErr = SendMci($"play {MciAlias} from 0");
+                if (playErr != 0)
                 {
-                    notifyStarted = !_isPlaying;
-                    _isPlaying = true;
+                    playErr = SendMci($"play {MciAlias}");
                 }
+
+                if (playErr == 0)
+                {
+                    _usingMci = true;
+                    _pollTimer.Start();
+                    SetPlayingState(true);
+                    return;
+                }
+
+                CloseMci();
             }
 
-            if (notifyStarted)
+            if (isWav)
             {
-                PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
+                var soundPlayer = new SoundPlayer(safePath);
+                soundPlayer.Load();
+                soundPlayer.Play();
+                _soundPlayer = soundPlayer;
+                _soundPlayerEndUtc = DateTime.UtcNow.AddSeconds(4);
+                _pollTimer.Start();
+                SetPlayingState(true);
+                return;
             }
         }
         catch
         {
-            if (isCustom)
-            {
-                string? fallbackPath = EnsureEmbeddedChimeExtracted();
-                if (!string.IsNullOrEmpty(fallbackPath))
-                {
-                    PlayInternal(fallbackPath!, isCustom: false);
-                    return;
-                }
-            }
-
-            SetPlayingState(false);
-        }
-    }
-
-    private void StopInternal(bool notify)
-    {
-        lock (_sync)
-        {
-            _playbackGeneration++;
-            _isCurrentCustom = false;
+            StopPlaybackResources();
         }
 
-        if (_player is not null)
-        {
-            try
-            {
-                _player.Stop();
-                _player.Close();
-            }
-            catch
-            {
-                // Ignore media teardown errors when audio device is unavailable.
-            }
-        }
-
-        if (notify)
-        {
-            SetPlayingState(false);
-        }
-    }
-
-    private MediaPlayer EnsurePlayer()
-    {
-        if (_player is null)
-        {
-            _player = new MediaPlayer();
-            _player.MediaEnded += OnMediaEnded;
-            _player.MediaFailed += OnMediaFailed;
-        }
-
-        return _player;
-    }
-
-    private void OnMediaEnded(object? sender, EventArgs e)
-    {
-        lock (_sync)
-        {
-            _playbackGeneration++;
-            _isCurrentCustom = false;
-        }
-
-        SetPlayingState(false);
-    }
-
-    private void OnMediaFailed(object? sender, ExceptionEventArgs e)
-    {
-        bool wasCustom;
-        lock (_sync)
-        {
-            _playbackGeneration++;
-            wasCustom = _isCurrentCustom;
-            _isCurrentCustom = false;
-        }
-
-        if (wasCustom && !_disposed)
+        if (isCustom && !_disposed)
         {
             string? fallbackPath = EnsureEmbeddedChimeExtracted();
             if (!string.IsNullOrEmpty(fallbackPath))
@@ -264,6 +208,70 @@ public sealed class AudioPlayerService : IDisposable
         }
 
         SetPlayingState(false);
+    }
+
+    private void StopInternal(bool notify)
+    {
+        StopPlaybackResources();
+        if (notify)
+        {
+            SetPlayingState(false);
+        }
+    }
+
+    private void StopPlaybackResources()
+    {
+        _pollTimer.Stop();
+
+        if (_usingMci)
+        {
+            _usingMci = false;
+            CloseMci();
+        }
+        else
+        {
+            CloseMci();
+        }
+
+        if (_soundPlayer is not null)
+        {
+            try
+            {
+                _soundPlayer.Stop();
+                _soundPlayer.Dispose();
+            }
+            catch
+            {
+                // Ignore teardown errors when the Windows audio endpoint disconnects.
+            }
+
+            _soundPlayer = null;
+        }
+    }
+
+    private void OnPollTick(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            StopPlaybackResources();
+            return;
+        }
+
+        if (_usingMci)
+        {
+            uint err = SendMci($"status {MciAlias} mode", out string modeText);
+            if (err != 0 || !string.Equals(modeText.Trim(), "playing", StringComparison.OrdinalIgnoreCase))
+            {
+                StopInternal(notify: true);
+            }
+
+            return;
+        }
+
+        if (_soundPlayer is not null && DateTime.UtcNow >= _soundPlayerEndUtc)
+        {
+            StopInternal(notify: true);
+        }
     }
 
     private void SetPlayingState(bool value)
@@ -347,4 +355,34 @@ public sealed class AudioPlayerService : IDisposable
 
         _dispatcher.BeginInvoke(action);
     }
+
+    private static uint SendMci(string command) => SendMci(command, out _);
+
+    private static uint SendMci(string command, out string response)
+    {
+        var sb = new StringBuilder(128);
+        uint err = mciSendString(command, sb, sb.Capacity, IntPtr.Zero);
+        response = sb.ToString();
+        return err;
+    }
+
+    private static void CloseMci()
+    {
+        try
+        {
+            _ = mciSendString($"stop {MciAlias}", null, 0, IntPtr.Zero);
+            _ = mciSendString($"close {MciAlias}", null, 0, IntPtr.Zero);
+        }
+        catch
+        {
+            // Ignore MCI cleanup errors when no active alias exists.
+        }
+    }
+
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    private static extern uint mciSendString(
+        string command,
+        StringBuilder? returnString,
+        int returnLength,
+        IntPtr hwndCallback);
 }
