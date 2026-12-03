@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,12 +31,14 @@ public sealed class TrayController : IDisposable
     private readonly SettingsStore _settingsStore;
     private readonly PrayerScheduleService _scheduleService;
     private readonly IpLocationClient _ipLocationClient;
+    private readonly AppUpdateService _updateService;
     private readonly AudioPlayerService _audioPlayer;
     private readonly WindowsThemeService _themeService;
     private readonly Action<bool> _applyTheme;
     private readonly Action _shutdownApp;
     private readonly NotificationScheduler _scheduler = new();
     private readonly DispatcherTimer _tickTimer;
+    private readonly DispatcherTimer _updateCheckTimer;
     private readonly CancellationTokenSource _lifetimeCts = new();
 
     private readonly NotifyIcon _notifyIcon;
@@ -43,6 +47,7 @@ public sealed class TrayController : IDisposable
     private readonly ToolStripMenuItem _silentModeItem;
     private readonly ToolStripMenuItem _stopAudioItem;
     private readonly ToolStripMenuItem _autoStartItem;
+    private readonly ToolStripMenuItem _installUpdateItem;
     private readonly ToolStripMenuItem _settingsItem;
     private readonly ToolStripMenuItem _exitItem;
 
@@ -55,6 +60,9 @@ public sealed class TrayController : IDisposable
     private PopupWindow? _popupWindow;
     private SettingsWindow? _settingsWindow;
     private CancellationTokenSource? _refreshCts;
+    private UpdateInfo? _readyUpdateInfo;
+    private string? _readyInstallerPath;
+    private bool _isCheckingUpdate;
     private bool _isResumingFromSleep;
     private bool _disposed;
 
@@ -65,6 +73,7 @@ public sealed class TrayController : IDisposable
         SettingsStore settingsStore,
         PrayerScheduleService scheduleService,
         IpLocationClient ipLocationClient,
+        AppUpdateService updateService,
         AudioPlayerService audioPlayer,
         WindowsThemeService themeService,
         Action<bool> applyTheme,
@@ -76,6 +85,7 @@ public sealed class TrayController : IDisposable
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _scheduleService = scheduleService ?? throw new ArgumentNullException(nameof(scheduleService));
         _ipLocationClient = ipLocationClient ?? throw new ArgumentNullException(nameof(ipLocationClient));
+        _updateService = updateService ?? throw new ArgumentNullException(nameof(updateService));
         _audioPlayer = audioPlayer ?? throw new ArgumentNullException(nameof(audioPlayer));
         _themeService = themeService ?? throw new ArgumentNullException(nameof(themeService));
         _applyTheme = applyTheme ?? throw new ArgumentNullException(nameof(applyTheme));
@@ -97,6 +107,9 @@ public sealed class TrayController : IDisposable
         _autoStartItem = new ToolStripMenuItem();
         _autoStartItem.Click += (_, _) => ToggleAutoStart();
 
+        _installUpdateItem = new ToolStripMenuItem { Visible = false };
+        _installUpdateItem.Click += (_, _) => PromptAndInstallReadyUpdate();
+
         _settingsItem = new ToolStripMenuItem();
         _settingsItem.Click += (_, _) => OpenSettings();
 
@@ -111,6 +124,7 @@ public sealed class TrayController : IDisposable
             _silentModeItem,
             _stopAudioItem,
             _autoStartItem,
+            _installUpdateItem,
             new ToolStripSeparator(),
             _settingsItem,
             _exitItem
@@ -147,8 +161,33 @@ public sealed class TrayController : IDisposable
         _tickTimer.Tick += OnBackgroundTick;
         _tickTimer.Start();
 
+        _updateCheckTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = TimeSpan.FromHours(24)
+        };
+        _updateCheckTimer.Tick += (_, _) => _ = RunBackgroundUpdateCheckAsync();
+        _updateCheckTimer.Start();
+
         _ = InitializeStartupAsync();
     }
+
+    public static Version CurrentAppVersion
+    {
+        get
+        {
+            Version? asmVersion = Assembly.GetExecutingAssembly().GetName().Version;
+            if (asmVersion is null)
+            {
+                return new Version(1, 0, 0);
+            }
+
+            return asmVersion.Revision > 0
+                ? new Version(asmVersion.Major, asmVersion.Minor, Math.Max(0, asmVersion.Build), asmVersion.Revision)
+                : new Version(asmVersion.Major, asmVersion.Minor, Math.Max(0, asmVersion.Build));
+        }
+    }
+
+    public string? ReadyUpdateVersion => _readyUpdateInfo?.VersionText;
 
     public void ShowPopup()
     {
@@ -158,7 +197,7 @@ public sealed class TrayController : IDisposable
         }
 
         PopupWindow popup = EnsurePopupWindow();
-        popup.ShowPopup(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+        popup.ShowPopup(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
     }
 
     public void TogglePopup()
@@ -181,7 +220,7 @@ public sealed class TrayController : IDisposable
             return;
         }
 
-        popup.ShowPopup(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+        popup.ShowPopup(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
     }
 
     public void OpenSettings()
@@ -207,12 +246,131 @@ public sealed class TrayController : IDisposable
             _settingsStore,
             _audioPlayer,
             _ipLocationClient,
+            ForceRefreshScheduleAsync,
+            CheckAndDownloadUpdateAsync,
+            PromptAndInstallReadyUpdate,
+            () => ReadyUpdateVersion,
             OnSettingsSaved);
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
         window.Show();
         window.Activate();
+    }
+
+    public async Task<ScheduleRefreshResult> ForceRefreshScheduleAsync(
+        LocationInfo location,
+        CalculationMethod method,
+        int manualOffsetMinutes,
+        CancellationToken ct)
+    {
+        DateTime todayDate = DateTime.Today;
+        ScheduleRefreshResult todayResult = await _scheduleService
+            .ForceRefreshDayScheduleAsync(todayDate, location, method, manualOffsetMinutes, ct)
+            .ConfigureAwait(true);
+
+        ScheduleRefreshResult tomorrowResult = await _scheduleService
+            .ForceRefreshDayScheduleAsync(todayDate.AddDays(1), location, method, manualOffsetMinutes, ct)
+            .ConfigureAwait(true);
+
+        if (!_disposed)
+        {
+            _loadedDate = todayDate;
+            _todaySchedule = todayResult.Schedule;
+            _tomorrowSchedule = tomorrowResult.Schedule;
+            UpdateTrayTooltip(DateTime.Now);
+
+            if (_popupWindow is not null && _popupWindow.IsVisible)
+            {
+                _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
+            }
+        }
+
+        return todayResult;
+    }
+
+    public async Task<UpdateCheckResult> CheckAndDownloadUpdateAsync(string? feedUrlOverride, CancellationToken ct)
+    {
+        if (_isCheckingUpdate)
+        {
+            return _readyUpdateInfo is not null
+                ? UpdateCheckResult.Available(_readyUpdateInfo)
+                : UpdateCheckResult.UpToDate();
+        }
+
+        _isCheckingUpdate = true;
+        try
+        {
+            string? effectiveFeed = string.IsNullOrWhiteSpace(feedUrlOverride)
+                ? _settings.UpdateFeedUrl
+                : feedUrlOverride!.Trim();
+
+            UpdateCheckResult check = await _updateService
+                .CheckForUpdateAsync(effectiveFeed, CurrentAppVersion, ct)
+                .ConfigureAwait(true);
+
+            if (!check.Succeeded || !check.UpdateAvailable || check.Update is null)
+            {
+                return check;
+            }
+
+            string updatesDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "WaktuSholat",
+                "updates");
+
+            string downloadedPath = await _updateService
+                .DownloadUpdateAsync(check.Update, updatesDir, ct)
+                .ConfigureAwait(true);
+
+            _readyUpdateInfo = check.Update;
+            _readyInstallerPath = downloadedPath;
+            UpdateMenuLocalizationAndChecks();
+
+            if (_popupWindow is not null && _popupWindow.IsVisible)
+            {
+                _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
+            }
+
+            return check;
+        }
+        finally
+        {
+            _isCheckingUpdate = false;
+        }
+    }
+
+    public void PromptAndInstallReadyUpdate()
+    {
+        if (_disposed || _readyUpdateInfo is null || string.IsNullOrWhiteSpace(_readyInstallerPath) || !File.Exists(_readyInstallerPath))
+        {
+            return;
+        }
+
+        string lang = _settings.Language;
+        string title = Strings.Get("UpdateConfirmTitle", lang);
+        string body = string.Format(
+            CultureInfo.InvariantCulture,
+            Strings.Get("UpdateConfirmBody", lang),
+            _readyUpdateInfo.VersionText);
+
+        MessageBoxResult answer = System.Windows.MessageBox.Show(
+            body,
+            title,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        var startInfo = new ProcessStartInfo(_readyInstallerPath!, "/SILENT /AUTOUPDATE=1")
+        {
+            UseShellExecute = true
+        };
+        Process.Start(startInfo);
+        _shutdownApp();
     }
 
     public void Dispose()
@@ -225,6 +383,7 @@ public sealed class TrayController : IDisposable
         _disposed = true;
         _tickTimer.Stop();
         _tickTimer.Tick -= OnBackgroundTick;
+        _updateCheckTimer.Stop();
 
         _lifetimeCts.Cancel();
         _refreshCts?.Cancel();
@@ -268,7 +427,8 @@ public sealed class TrayController : IDisposable
                 ToggleSilentMode,
                 () => _audioPlayer.Stop(),
                 OpenSettings,
-                () => _ = HandleMidnightRolloverAsync());
+                () => _ = HandleMidnightRolloverAsync(),
+                PromptAndInstallReadyUpdate);
         }
 
         return _popupWindow;
@@ -288,13 +448,72 @@ public sealed class TrayController : IDisposable
                 UpdateTrayTooltip(DateTime.Now);
                 if (_popupWindow is not null && _popupWindow.IsVisible)
                 {
-                    _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+                    _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
                 }
             }
         }
 
         await RefreshSchedulesAsync().ConfigureAwait(true);
         TrimStartupWorkingSet();
+
+        if (_settings.AutoUpdateEnabled && !string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl) && !_disposed)
+        {
+            _ = RunDelayedStartupUpdateCheckAsync();
+        }
+    }
+
+    private async Task RunDelayedStartupUpdateCheckAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), _lifetimeCts.Token).ConfigureAwait(true);
+            await RunBackgroundUpdateCheckAsync().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task RunBackgroundUpdateCheckAsync()
+    {
+        if (_disposed || !_settings.AutoUpdateEnabled || string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl))
+        {
+            return;
+        }
+
+        try
+        {
+            bool wasAlreadyReady = _readyUpdateInfo is not null;
+            UpdateCheckResult result = await CheckAndDownloadUpdateAsync(_settings.UpdateFeedUrl, _lifetimeCts.Token)
+                .ConfigureAwait(true);
+
+            if (!wasAlreadyReady && result.UpdateAvailable && _readyUpdateInfo is not null && !_disposed)
+            {
+                string lang = _settings.Language;
+                string title = string.Format(
+                    CultureInfo.InvariantCulture,
+                    Strings.Get("ToastUpdateReadyTitle", lang),
+                    _readyUpdateInfo.VersionText);
+                string body = Strings.Get("ToastUpdateReadyBody", lang);
+
+                ToastNotificationWindow.ShowToast(
+                    title,
+                    body,
+                    Strings.Get("ToastStopAudio", lang),
+                    Strings.Get("CommonClose", lang),
+                    showStopAudio: false,
+                    _themeService.IsLightTheme,
+                    PromptAndInstallReadyUpdate,
+                    () => { });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            // Background update checks fail silently; user can retry manually from Settings.
+        }
     }
 
     private static void TrimStartupWorkingSet()
@@ -385,7 +604,7 @@ public sealed class TrayController : IDisposable
         UpdateTrayTooltip(DateTime.Now);
         if (_popupWindow is not null && _popupWindow.IsVisible)
         {
-            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
         }
 
         await RefreshSchedulesAsync().ConfigureAwait(true);
@@ -492,7 +711,7 @@ public sealed class TrayController : IDisposable
 
         if (_popupWindow is not null && _popupWindow.IsVisible)
         {
-            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
         }
     }
 
@@ -526,7 +745,7 @@ public sealed class TrayController : IDisposable
 
         if (_popupWindow is not null && _popupWindow.IsVisible)
         {
-            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
         }
 
         _ = RefreshSchedulesAsync();
@@ -550,6 +769,18 @@ public sealed class TrayController : IDisposable
         _stopAudioItem.Text = Strings.Get("TrayStopAudio", lang);
         _autoStartItem.Text = Strings.Get("TrayAutoStart", lang);
         _autoStartItem.Checked = _settings.AutoStart;
+        if (_readyUpdateInfo is not null)
+        {
+            _installUpdateItem.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("TrayInstallUpdate", lang),
+                _readyUpdateInfo.VersionText);
+            _installUpdateItem.Visible = true;
+        }
+        else
+        {
+            _installUpdateItem.Visible = false;
+        }
         _settingsItem.Text = Strings.Get("TraySettings", lang);
         _exitItem.Text = Strings.Get("TrayExit", lang);
     }
@@ -754,7 +985,7 @@ public sealed class TrayController : IDisposable
         UpdateTrayTooltip(DateTime.Now);
         if (_popupWindow is not null && _popupWindow.IsVisible)
         {
-            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+            _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
         }
 
         await RefreshSchedulesAsync().ConfigureAwait(true);

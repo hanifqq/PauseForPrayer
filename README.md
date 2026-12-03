@@ -10,7 +10,19 @@ Aplikasi jadwal sholat ringan untuk system tray Windows 10 dan Windows 11. Aplik
 - Menyediakan pengingat sebelum waktu sholat (mati, 5, 10, 15, atau 30 menit) dan pengingat tepat waktu sholat.
 - Mendukung 5 metode perhitungan (Kemenag RI, Muhammadiyah, MWL, Umm al-Qura, dan ISNA) serta koreksi manual dari -10 hingga +10 menit.
 - Menyertakan daftar 137 kota dan kabupaten di Indonesia, pencarian kota, deteksi lokasi awal berbasis IP (opsional), serta input koordinat lintang, bujur, dan offset UTC secara manual.
-- Mendukung antarmuka bahasa Indonesia dan English, serta opsi jalan otomatis saat Windows menyala lewat registry pengguna (HKCU).
+- Mendukung antarmuka bahasa Indonesia dan English, opsi jalan otomatis saat Windows menyala lewat registry pengguna (HKCU), tombol muat ulang jadwal sholat langsung di Pengaturan, serta pembaruan aplikasi otomatis opsional (GitHub Releases atau manifest JSON HTTPS).
+
+## Muat Ulang Jadwal dan Pembaruan Otomatis
+
+- **Muat ulang jadwal sholat:** Di jendela Pengaturan pada bagian Jadwal & Metode Hisab, klik `Muat Ulang Jadwal Sekarang` untuk mengambil jadwal terbaru langsung dari server tanpa menunggu pergantian bulan atau cache lokal.
+- **Pembaruan aplikasi otomatis:** Di bagian Pembaruan Aplikasi, aktifkan cek pembaruan otomatis lalu isi sumber pembaruan berupa `owner/repo` GitHub atau URL manifest `latest.json` berbasis HTTPS. Jika versi baru tersedia, aplikasi mengunduh dan memverifikasi SHA-256 installer terlebih dahulu, lalu meminta konfirmasi Anda sebelum memperbarui dan berjalan kembali otomatis.
+- **Menerbitkan rilis baru:** Jalankan skrip build dengan nomor versi dan URL dasar unduhan:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Version 1.1.0 -DownloadBaseUrl https://github.com/username/waktu-sholat/releases/download/v1.1.0
+```
+
+Skrip menghasilkan `dist/WaktuSholat-Setup.exe`, `dist/WaktuSholat-Setup.exe.sha256`, dan `dist/latest.json` yang siap diunggah ke GitHub Releases atau server statis HTTPS.
 
 ## Cara Pasang (Per-User, Tanpa Hak Admin)
 

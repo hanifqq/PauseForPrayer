@@ -135,6 +135,34 @@
                 </Grid>
             </Button>
 
+            <!-- Ready update banner -->
+            <Button x:Name="UpdateReadyButton"
+                    Style="{DynamicResource WarningBannerButtonStyle}"
+                    Background="{DynamicResource HighlightRowBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    Margin="0,0,0,10"
+                    Visibility="Collapsed"
+                    Click="OnUpdateReadyClick">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Viewbox Grid.Column="0" Width="15" Height="15" Margin="0,1,8,0" VerticalAlignment="Top">
+                        <Canvas Width="24" Height="24">
+                            <Path Data="{StaticResource IconDownload}"
+                                  Fill="{DynamicResource HighlightTextBrush}" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock x:Name="UpdateReadyTextBlock"
+                               Grid.Column="1"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource HighlightTextBrush}"
+                               TextWrapping="Wrap" />
+                </Grid>
+            </Button>
+
             <!-- Countdown hero card -->
             <Border Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}"

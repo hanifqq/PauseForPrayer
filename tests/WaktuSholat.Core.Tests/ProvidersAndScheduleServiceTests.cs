@@ -381,6 +381,73 @@ public class ProvidersAndScheduleServiceTests
     }
 
     [Fact]
+    public async Task PrayerScheduleService_ForceRefreshBypassesCacheAndPreservesCacheOnFailure()
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            int fetchCount = 0;
+            bool shouldFail = false;
+            var handler = new StubHttpMessageHandler((_, _) =>
+            {
+                fetchCount++;
+                if (shouldFail)
+                {
+                    throw new HttpRequestException("Offline");
+                }
+
+                return Task.FromResult(JsonResponse(BuildMyQuranMonthJson(2026, 12)));
+            });
+
+            using var http = new HttpClient(handler);
+            var cache = new MonthlyScheduleCache(tempDir);
+            var service = new PrayerScheduleService(cache, new MyQuranClient(http), new AladhanClient(http));
+            LocationInfo jakarta = LocationInfo.JakartaDefault();
+            var targetDate = new DateTime(2026, 12, 10);
+
+            DailyPrayerSchedule initial = await service.GetDayScheduleAsync(
+                targetDate,
+                jakarta,
+                CalculationMethod.KemenagRI,
+                manualOffsetMinutes: 0);
+            Assert.False(initial.FromCache);
+            Assert.Equal(1, fetchCount);
+
+            DailyPrayerSchedule cached = await service.GetDayScheduleAsync(
+                targetDate,
+                jakarta,
+                CalculationMethod.KemenagRI,
+                manualOffsetMinutes: 0);
+            Assert.True(cached.FromCache);
+            Assert.Equal(1, fetchCount);
+
+            ScheduleRefreshResult refreshed = await service.ForceRefreshDayScheduleAsync(
+                targetDate,
+                jakarta,
+                CalculationMethod.KemenagRI,
+                manualOffsetMinutes: 1);
+            Assert.True(refreshed.RefreshedOnline);
+            Assert.False(refreshed.Schedule.FromCache);
+            Assert.Equal(ScheduleSource.KemenagApi, refreshed.Schedule.Source);
+            Assert.Equal(2, fetchCount);
+
+            shouldFail = true;
+            ScheduleRefreshResult offlineFallback = await service.ForceRefreshDayScheduleAsync(
+                targetDate,
+                jakarta,
+                CalculationMethod.KemenagRI,
+                manualOffsetMinutes: 0);
+            Assert.False(offlineFallback.RefreshedOnline);
+            Assert.True(offlineFallback.Schedule.FromCache);
+            Assert.Equal(ScheduleSource.KemenagApi, offlineFallback.Schedule.Source);
+        }
+        finally
+        {
+            CleanupDir(tempDir);
+        }
+    }
+
+    [Fact]
     public async Task IpLocationClient_ReturnsNullOnTimeoutOrProxyBlock_AndSnapsIndonesiaToCatalog()
     {
         var timeoutHandler = new StubHttpMessageHandler((_, _) => throw new TaskCanceledException("Timed out"));

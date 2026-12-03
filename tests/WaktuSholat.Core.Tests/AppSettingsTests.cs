@@ -15,6 +15,8 @@ public class AppSettingsTests
         Assert.Equal(0, s.ManualOffsetMinutes);
         Assert.Equal("id", s.Language);
         Assert.True(s.AutoStart);
+        Assert.True(s.AutoUpdateEnabled);
+        Assert.Null(s.UpdateFeedUrl);
         Assert.Equal("1301", s.Location.CityId);
         Assert.False(s.Location.IsLocationConfirmed);
     }

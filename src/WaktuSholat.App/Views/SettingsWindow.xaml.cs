@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,6 +14,7 @@ using WaktuSholat.Core.Data;
 using WaktuSholat.Core.Localization;
 using WaktuSholat.Core.Models;
 using WaktuSholat.Core.Providers;
+using WaktuSholat.Core.Services;
 using WaktuSholat.Core.Storage;
 using AutomationProperties = System.Windows.Automation.AutomationProperties;
 
@@ -35,6 +37,10 @@ public partial class SettingsWindow : Window
     private readonly SettingsStore _settingsStore;
     private readonly AudioPlayerService _audioPlayer;
     private readonly IpLocationClient _ipLocationClient;
+    private readonly Func<LocationInfo, CalculationMethod, int, CancellationToken, Task<ScheduleRefreshResult>> _refreshScheduleAsync;
+    private readonly Func<string?, CancellationToken, Task<UpdateCheckResult>> _checkUpdateAsync;
+    private readonly Action _installReadyUpdate;
+    private readonly Func<string?> _getReadyUpdateVersion;
     private readonly Action<AppSettings> _onSaved;
     private readonly CancellationTokenSource _windowCts = new();
 
@@ -46,6 +52,8 @@ public partial class SettingsWindow : Window
     private bool _isLocationConfirmed;
     private string? _customAudioPath;
     private bool _isDetectingIp;
+    private bool _isRefreshingSchedule;
+    private bool _isCheckingUpdate;
     private bool _isPopulatingFields;
 
     public SettingsWindow(
@@ -53,6 +61,10 @@ public partial class SettingsWindow : Window
         SettingsStore settingsStore,
         AudioPlayerService audioPlayer,
         IpLocationClient ipLocationClient,
+        Func<LocationInfo, CalculationMethod, int, CancellationToken, Task<ScheduleRefreshResult>> refreshScheduleAsync,
+        Func<string?, CancellationToken, Task<UpdateCheckResult>> checkUpdateAsync,
+        Action installReadyUpdate,
+        Func<string?> getReadyUpdateVersion,
         Action<AppSettings> onSaved)
     {
         InitializeComponent();
@@ -65,6 +77,10 @@ public partial class SettingsWindow : Window
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _audioPlayer = audioPlayer ?? throw new ArgumentNullException(nameof(audioPlayer));
         _ipLocationClient = ipLocationClient ?? throw new ArgumentNullException(nameof(ipLocationClient));
+        _refreshScheduleAsync = refreshScheduleAsync ?? throw new ArgumentNullException(nameof(refreshScheduleAsync));
+        _checkUpdateAsync = checkUpdateAsync ?? throw new ArgumentNullException(nameof(checkUpdateAsync));
+        _installReadyUpdate = installReadyUpdate ?? throw new ArgumentNullException(nameof(installReadyUpdate));
+        _getReadyUpdateVersion = getReadyUpdateVersion ?? throw new ArgumentNullException(nameof(getReadyUpdateVersion));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         _currentLanguage = NormalizeLanguage(currentSettings.Language);
@@ -73,6 +89,7 @@ public partial class SettingsWindow : Window
         PopulateInitialValues(currentSettings);
         ApplyLocalization(_currentLanguage);
         UpdateStopAudioButton();
+        UpdateInstallReadyButton();
 
         _audioPlayer.PlaybackStateChanged += OnAudioPlaybackStateChanged;
         Closed += OnWindowClosed;
@@ -99,6 +116,8 @@ public partial class SettingsWindow : Window
 
             SilentModeCheckBox.IsChecked = settings.SilentMode;
             AutoStartCheckBox.IsChecked = settings.AutoStart;
+            AutoUpdateCheckBox.IsChecked = settings.AutoUpdateEnabled;
+            UpdateFeedTextBox.Text = settings.UpdateFeedUrl ?? string.Empty;
 
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes));
@@ -142,10 +161,29 @@ public partial class SettingsWindow : Window
         ScheduleSectionHeader.Text = Strings.Get("SettingsScheduleSection", lang);
         MethodLabel.Text = Strings.Get("SettingsMethodLabel", lang);
         ManualOffsetLabel.Text = Strings.Get("SettingsManualOffsetLabel", lang);
+        RefreshScheduleButtonText.Text = Strings.Get(
+            _isRefreshingSchedule ? "SettingsRefreshingSchedule" : "SettingsRefreshScheduleButton",
+            lang);
 
         GeneralSectionHeader.Text = Strings.Get("SettingsGeneralSection", lang);
         LanguageLabel.Text = Strings.Get("SettingsLanguageLabel", lang);
         AutoStartCheckBox.Content = Strings.Get("SettingsAutoStartLabel", lang);
+
+        UpdateSectionHeader.Text = Strings.Get("SettingsUpdateSection", lang);
+        CurrentVersionTextBlock.Text = string.Format(
+            CultureInfo.InvariantCulture,
+            Strings.Get("SettingsCurrentVersionLabel", lang),
+            TrayController.CurrentAppVersion.ToString(3));
+        AutoUpdateCheckBox.Content = Strings.Get("SettingsAutoUpdateLabel", lang);
+        UpdateFeedLabel.Text = Strings.Get("SettingsUpdateFeedLabel", lang);
+        UpdateFeedPlaceholder.Text = Strings.Get("SettingsUpdateFeedPlaceholder", lang);
+        UpdateFeedPlaceholder.Visibility = string.IsNullOrEmpty(UpdateFeedTextBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CheckUpdateButtonText.Text = Strings.Get(
+            _isCheckingUpdate ? "SettingsCheckingUpdate" : "SettingsCheckUpdateButton",
+            lang);
+        InstallUpdateButtonText.Text = Strings.Get("SettingsInstallUpdateButton", lang);
 
         CancelButton.Content = Strings.Get("CommonCancel", lang);
         SaveButton.Content = Strings.Get("CommonSave", lang);
@@ -169,6 +207,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(MethodComboBox, MethodLabel.Text);
         AutomationProperties.SetName(ManualOffsetComboBox, ManualOffsetLabel.Text);
         AutomationProperties.SetName(LanguageComboBox, LanguageLabel.Text);
+        AutomationProperties.SetName(UpdateFeedTextBox, UpdateFeedLabel.Text);
 
         UpdateCustomAudioDisplay();
     }
@@ -734,6 +773,256 @@ public partial class SettingsWindow : Window
         UpdateCustomAudioDisplay();
     }
 
+    private async void OnRefreshScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (_isRefreshingSchedule)
+        {
+            return;
+        }
+
+        if (!TryBuildValidatedSettings(out AppSettings? candidate) || candidate is null)
+        {
+            ValidationErrorTextBlock.Text = Strings.Get("SettingsValidationError", _currentLanguage);
+            ValidationBanner.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ValidationBanner.Visibility = Visibility.Collapsed;
+        _isRefreshingSchedule = true;
+        RefreshScheduleButton.IsEnabled = false;
+        RefreshScheduleButtonText.Text = Strings.Get("SettingsRefreshingSchedule", _currentLanguage);
+        RefreshStatusBanner.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            ScheduleRefreshResult result = await _refreshScheduleAsync(
+                candidate.Location,
+                candidate.Method,
+                candidate.ManualOffsetMinutes,
+                _windowCts.Token);
+
+            if (_windowCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.RefreshedOnline)
+            {
+                string sourceName = result.Schedule.Source == ScheduleSource.KemenagApi
+                    ? Strings.Get("SourceKemenag", _currentLanguage)
+                    : Strings.Get("SourceAladhan", _currentLanguage);
+                string timeText = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                ShowBannerStatus(
+                    RefreshStatusBanner,
+                    RefreshStatusTextBlock,
+                    RefreshStatusIconPath,
+                    success: true,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        Strings.Get("SettingsRefreshScheduleSuccess", _currentLanguage),
+                        sourceName,
+                        timeText));
+            }
+            else
+            {
+                ShowBannerStatus(
+                    RefreshStatusBanner,
+                    RefreshStatusTextBlock,
+                    RefreshStatusIconPath,
+                    success: false,
+                    Strings.Get("SettingsRefreshScheduleFailed", _currentLanguage));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            if (!_windowCts.IsCancellationRequested)
+            {
+                ShowBannerStatus(
+                    RefreshStatusBanner,
+                    RefreshStatusTextBlock,
+                    RefreshStatusIconPath,
+                    success: false,
+                    Strings.Get("SettingsRefreshScheduleFailed", _currentLanguage));
+            }
+        }
+        finally
+        {
+            _isRefreshingSchedule = false;
+            if (!_windowCts.IsCancellationRequested)
+            {
+                RefreshScheduleButton.IsEnabled = true;
+                RefreshScheduleButtonText.Text = Strings.Get("SettingsRefreshScheduleButton", _currentLanguage);
+            }
+        }
+    }
+
+    private void OnUpdateFeedTextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateFeedPlaceholder.Visibility = string.IsNullOrEmpty(UpdateFeedTextBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_isCheckingUpdate)
+        {
+            return;
+        }
+
+        string rawFeed = (UpdateFeedTextBox.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(rawFeed))
+        {
+            ShowBannerStatus(
+                UpdateStatusBanner,
+                UpdateStatusTextBlock,
+                UpdateStatusIconPath,
+                success: false,
+                Strings.Get("SettingsUpdateNotConfigured", _currentLanguage));
+            return;
+        }
+
+        if (AppUpdateService.NormalizeFeedUrl(rawFeed) is null)
+        {
+            ShowBannerStatus(
+                UpdateStatusBanner,
+                UpdateStatusTextBlock,
+                UpdateStatusIconPath,
+                success: false,
+                Strings.Get("SettingsUpdateInvalidFeed", _currentLanguage));
+            return;
+        }
+
+        _isCheckingUpdate = true;
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButtonText.Text = Strings.Get("SettingsCheckingUpdate", _currentLanguage);
+        UpdateStatusBanner.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            UpdateCheckResult result = await _checkUpdateAsync(rawFeed, _windowCts.Token);
+            if (_windowCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!result.Succeeded)
+            {
+                ShowBannerStatus(
+                    UpdateStatusBanner,
+                    UpdateStatusTextBlock,
+                    UpdateStatusIconPath,
+                    success: false,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        Strings.Get("SettingsUpdateFailed", _currentLanguage),
+                        result.ErrorMessage ?? "Error"));
+            }
+            else if (result.UpdateAvailable && result.Update is not null)
+            {
+                ShowBannerStatus(
+                    UpdateStatusBanner,
+                    UpdateStatusTextBlock,
+                    UpdateStatusIconPath,
+                    success: true,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        Strings.Get("SettingsUpdateReady", _currentLanguage),
+                        result.Update.VersionText));
+                UpdateInstallReadyButton();
+            }
+            else
+            {
+                ShowBannerStatus(
+                    UpdateStatusBanner,
+                    UpdateStatusTextBlock,
+                    UpdateStatusIconPath,
+                    success: true,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        Strings.Get("SettingsUpdateUpToDate", _currentLanguage),
+                        TrayController.CurrentAppVersion.ToString(3)));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!_windowCts.IsCancellationRequested)
+            {
+                ShowBannerStatus(
+                    UpdateStatusBanner,
+                    UpdateStatusTextBlock,
+                    UpdateStatusIconPath,
+                    success: false,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        Strings.Get("SettingsUpdateFailed", _currentLanguage),
+                        ex.Message));
+            }
+        }
+        finally
+        {
+            _isCheckingUpdate = false;
+            if (!_windowCts.IsCancellationRequested)
+            {
+                CheckUpdateButton.IsEnabled = true;
+                CheckUpdateButtonText.Text = Strings.Get("SettingsCheckUpdateButton", _currentLanguage);
+            }
+        }
+    }
+
+    private void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+    {
+        _installReadyUpdate();
+    }
+
+    private void UpdateInstallReadyButton()
+    {
+        string? readyVersion = _getReadyUpdateVersion();
+        InstallUpdateButton.Visibility = string.IsNullOrWhiteSpace(readyVersion)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private static void ShowBannerStatus(
+        Border banner,
+        TextBlock textBlock,
+        System.Windows.Shapes.Path iconPath,
+        bool success,
+        string message)
+    {
+        banner.Visibility = Visibility.Visible;
+        textBlock.Text = message;
+
+        if (success)
+        {
+            banner.SetResourceReference(Border.BackgroundProperty, "HighlightRowBrush");
+            banner.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "HighlightTextBrush");
+            iconPath.SetResourceReference(System.Windows.Shapes.Path.FillProperty, "HighlightTextBrush");
+            if (Application.Current?.TryFindResource("IconCheck") is Geometry checkGeo)
+            {
+                iconPath.Data = checkGeo;
+            }
+        }
+        else
+        {
+            banner.SetResourceReference(Border.BackgroundProperty, "WarningBgBrush");
+            banner.SetResourceReference(Border.BorderBrushProperty, "WarningBorderBrush");
+            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "WarningTextBrush");
+            iconPath.SetResourceReference(System.Windows.Shapes.Path.FillProperty, "WarningTextBrush");
+            if (Application.Current?.TryFindResource("IconWarning") is Geometry warnGeo)
+            {
+                iconPath.Data = warnGeo;
+            }
+        }
+    }
+
     private void OnLanguageSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isPopulatingFields || LanguageComboBox.SelectedItem is not OptionItem<string> selectedLang)
@@ -886,7 +1175,9 @@ public partial class SettingsWindow : Window
             Method = method,
             ManualOffsetMinutes = AppSettings.ClampManualOffset(manualOffset),
             Language = _currentLanguage,
-            AutoStart = AutoStartCheckBox.IsChecked == true
+            AutoStart = AutoStartCheckBox.IsChecked == true,
+            AutoUpdateEnabled = AutoUpdateCheckBox.IsChecked == true,
+            UpdateFeedUrl = string.IsNullOrWhiteSpace(UpdateFeedTextBox.Text) ? null : UpdateFeedTextBox.Text.Trim()
         };
 
         return true;

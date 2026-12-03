@@ -205,6 +205,12 @@ public sealed class AppSettings
     [DataMember]
     public bool AutoStart { get; set; } = true;
 
+    [DataMember]
+    public bool AutoUpdateEnabled { get; set; } = true;
+
+    [DataMember]
+    public string? UpdateFeedUrl { get; set; }
+
     [OnDeserializing]
     private void OnDeserializing(StreamingContext context)
     {
@@ -216,6 +222,8 @@ public sealed class AppSettings
         ManualOffsetMinutes = 0;
         Language = "id";
         AutoStart = true;
+        AutoUpdateEnabled = true;
+        UpdateFeedUrl = null;
     }
 
     public static AppSettings CreateDefault() => new();

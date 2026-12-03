@@ -37,6 +37,7 @@ public partial class PopupWindow : Window
     private readonly Action _onStopAudio;
     private readonly Action _onOpenSettings;
     private readonly Action _onDateRolledOver;
+    private readonly Action _onInstallUpdate;
     private readonly DispatcherTimer _countdownTimer;
     private readonly ObservableCollection<PrayerRowItem> _prayerRows = new();
 
@@ -44,6 +45,7 @@ public partial class PopupWindow : Window
     private DailyPrayerSchedule? _todaySchedule;
     private DailyPrayerSchedule? _tomorrowSchedule;
     private bool _isAudioPlaying;
+    private string? _readyUpdateVersion;
     private bool _allowClose;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private DateTime _lastRolloverTriggeredDate = DateTime.MinValue;
@@ -52,7 +54,8 @@ public partial class PopupWindow : Window
         Action onToggleSilent,
         Action onStopAudio,
         Action onOpenSettings,
-        Action onDateRolledOver)
+        Action onDateRolledOver,
+        Action onInstallUpdate)
     {
         InitializeComponent();
 
@@ -60,6 +63,7 @@ public partial class PopupWindow : Window
         _onStopAudio = onStopAudio ?? throw new ArgumentNullException(nameof(onStopAudio));
         _onOpenSettings = onOpenSettings ?? throw new ArgumentNullException(nameof(onOpenSettings));
         _onDateRolledOver = onDateRolledOver ?? throw new ArgumentNullException(nameof(onDateRolledOver));
+        _onInstallUpdate = onInstallUpdate ?? throw new ArgumentNullException(nameof(onInstallUpdate));
 
         foreach (PrayerName prayer in OrderedPrayers)
         {
@@ -94,9 +98,10 @@ public partial class PopupWindow : Window
         AppSettings settings,
         DailyPrayerSchedule today,
         DailyPrayerSchedule tomorrow,
-        bool isAudioPlaying)
+        bool isAudioPlaying,
+        string? readyUpdateVersion = null)
     {
-        UpdateState(settings, today, tomorrow, isAudioPlaying);
+        UpdateState(settings, today, tomorrow, isAudioPlaying, readyUpdateVersion);
 
         if (!IsVisible)
         {
@@ -112,12 +117,14 @@ public partial class PopupWindow : Window
         AppSettings settings,
         DailyPrayerSchedule today,
         DailyPrayerSchedule tomorrow,
-        bool isAudioPlaying)
+        bool isAudioPlaying,
+        string? readyUpdateVersion = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _todaySchedule = today ?? throw new ArgumentNullException(nameof(today));
         _tomorrowSchedule = tomorrow ?? throw new ArgumentNullException(nameof(tomorrow));
         _isAudioPlaying = isAudioPlaying;
+        _readyUpdateVersion = readyUpdateVersion;
         if (_lastRolloverTriggeredDate == _todaySchedule.Date.Date)
         {
             _lastRolloverTriggeredDate = DateTime.MinValue;
@@ -182,6 +189,19 @@ public partial class PopupWindow : Window
         LocationFallbackButton.Visibility = _settings.Location.IsLocationConfirmed
             ? Visibility.Collapsed
             : Visibility.Visible;
+
+        if (!string.IsNullOrWhiteSpace(_readyUpdateVersion))
+        {
+            UpdateReadyTextBlock.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                Strings.Get("PopupUpdateReadyBanner", lang),
+                _readyUpdateVersion);
+            UpdateReadyButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateReadyButton.Visibility = Visibility.Collapsed;
+        }
 
         string settingsLabel = Strings.Get("PopupSettingsButton", lang);
         SettingsButton.ToolTip = settingsLabel;
@@ -439,6 +459,12 @@ public partial class PopupWindow : Window
     {
         HidePopup();
         _onOpenSettings();
+    }
+
+    private void OnUpdateReadyClick(object sender, RoutedEventArgs e)
+    {
+        HidePopup();
+        _onInstallUpdate();
     }
 
     private static IntPtr GetWindowLongPtrCompat(IntPtr hwnd, int index)

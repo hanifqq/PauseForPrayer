@@ -12,6 +12,18 @@ using WaktuSholat.Core.Storage;
 
 namespace WaktuSholat.Core.Services;
 
+public sealed class ScheduleRefreshResult
+{
+    public ScheduleRefreshResult(bool refreshedOnline, DailyPrayerSchedule schedule)
+    {
+        RefreshedOnline = refreshedOnline;
+        Schedule = schedule ?? throw new ArgumentNullException(nameof(schedule));
+    }
+
+    public bool RefreshedOnline { get; }
+    public DailyPrayerSchedule Schedule { get; }
+}
+
 public sealed class PrayerScheduleService
 {
     private readonly MonthlyScheduleCache _cache;
@@ -67,6 +79,45 @@ public sealed class PrayerScheduleService
         }
 
         return CloneWithManualOffset(match, normalizedOffset);
+    }
+
+    public async Task<ScheduleRefreshResult> ForceRefreshDayScheduleAsync(
+        DateTime date,
+        LocationInfo location,
+        CalculationMethod method,
+        int manualOffsetMinutes,
+        CancellationToken ct = default)
+    {
+        if (location is null)
+        {
+            throw new ArgumentNullException(nameof(location));
+        }
+
+        DateTime targetDate = date.Date;
+        string locationKey = location.CacheKey();
+        IReadOnlyList<DailyPrayerSchedule>? online =
+            await TryFetchOnlineMonthAsync(targetDate.Year, targetDate.Month, location, method, ct).ConfigureAwait(false);
+
+        int normalizedOffset = AppSettings.ClampManualOffset(manualOffsetMinutes);
+        if (online is not null && online.Count > 0)
+        {
+            TrySaveCache(locationKey, method, targetDate.Year, targetDate.Month, online);
+            if (targetDate.AddDays(2).Month != targetDate.Month)
+            {
+                TriggerNextMonthPrefetch(targetDate, location, method);
+            }
+
+            foreach (DailyPrayerSchedule candidate in online)
+            {
+                if (candidate.Date.Date == targetDate)
+                {
+                    return new ScheduleRefreshResult(true, CloneWithManualOffset(candidate, normalizedOffset));
+                }
+            }
+        }
+
+        DailyPrayerSchedule fallback = await GetDayScheduleAsync(targetDate, location, method, normalizedOffset, ct).ConfigureAwait(false);
+        return new ScheduleRefreshResult(false, fallback);
     }
 
     public bool TryGetCachedDaySchedule(

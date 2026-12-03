@@ -1,7 +1,11 @@
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+
 [Setup]
 AppId={{9E5B3A8C-7D1F-4F2A-8C9E-31A4D8B90E12}
 AppName=Waktu Sholat
-AppVersion=1.0.0
+AppVersion={#AppVersion}
 AppPublisher=Waktu Sholat
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\WaktuSholat
@@ -464,7 +468,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
-  if (CurStep = ssPostInstall) and ChooseLocationRadio.Checked and (SelectedCityKey <> '') then
+  if (CurStep = ssPostInstall) and (not WizardSilent()) and ChooseLocationRadio.Checked and (SelectedCityKey <> '') then
   begin
     Exec(
       ExpandConstant('{app}\WaktuSholat.exe'),
@@ -472,6 +476,17 @@ begin
       '',
       SW_HIDE,
       ewWaitUntilTerminated,
+      ResultCode);
+  end;
+
+  if (CurStep = ssDone) and (ExpandConstant('{param:AUTOUPDATE|0}') = '1') then
+  begin
+    Exec(
+      ExpandConstant('{app}\WaktuSholat.exe'),
+      '',
+      '',
+      SW_SHOWNORMAL,
+      ewNoWait,
       ResultCode);
   end;
 end;

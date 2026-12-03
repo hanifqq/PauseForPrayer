@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [switch]$ForceRestore
+    [switch]$ForceRestore,
+    [string]$Version = '1.0.0',
+    [string]$DownloadBaseUrl = ''
 )
 
 Set-StrictMode -Version Latest
@@ -41,11 +43,12 @@ try {
             [Parameter(Mandatory = $true)]
             [string]$ProjectPath,
             [Parameter(Mandatory = $true)]
-            [string]$AssetsFile
+            [string]$AssetsFile,
+            [string[]]$ExtraArgs = @()
         )
 
         $useNoRestore = (-not $ForceRestore) -and (Test-Path -LiteralPath $AssetsFile)
-        $args = @($Command, $ProjectPath, '-c', 'Release')
+        $args = @($Command, $ProjectPath, '-c', 'Release') + $ExtraArgs
         if ($useNoRestore) {
             $args += '--no-restore'
         }
@@ -55,7 +58,7 @@ try {
         if ($LASTEXITCODE -ne 0) {
             if ($useNoRestore) {
                 # Retry with restore in case cached assets are incomplete for Release.
-                $retryArgs = @($Command, $ProjectPath, '-c', 'Release')
+                $retryArgs = @($Command, $ProjectPath, '-c', 'Release') + $ExtraArgs
                 Write-Host "Retrying with restore: $DotnetPath $($retryArgs -join ' ')"
                 & $DotnetPath @retryArgs
                 if ($LASTEXITCODE -ne 0) {
@@ -96,7 +99,7 @@ try {
 
     $appProject = 'src\WaktuSholat.App\WaktuSholat.App.csproj'
     $appAssets = 'src\WaktuSholat.App\obj\project.assets.json'
-    Invoke-DotnetStep -DotnetPath $dotnet -Command 'build' -ProjectPath $appProject -AssetsFile $appAssets
+    Invoke-DotnetStep -DotnetPath $dotnet -Command 'build' -ProjectPath $appProject -AssetsFile $appAssets -ExtraArgs @("-p:Version=$Version")
 
     $idCitiesPath = Join-Path $repoRoot 'src\WaktuSholat.Core\Data\indonesian-cities.json'
     $worldCitiesPath = Join-Path $repoRoot 'src\WaktuSholat.Core\Data\world-cities.json'
@@ -155,8 +158,9 @@ try {
     [System.IO.File]::WriteAllLines($locationsTxtPath, [string[]]$locationLines, (New-Object System.Text.UTF8Encoding($false)))
 
     $issPath = 'installer\WaktuSholat.iss'
-    Write-Host "Running: $iscc $issPath"
-    & $iscc $issPath
+    $versionDefine = "/DAppVersion=$Version"
+    Write-Host "Running: $iscc $versionDefine $issPath"
+    & $iscc $versionDefine $issPath
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC.exe failed with exit code $LASTEXITCODE."
     }
@@ -186,8 +190,30 @@ try {
         throw ("Installer size ({0} bytes) exceeds the 3 MB limit ({1} bytes)." -f $setupSize, $maxSetupBytes)
     }
 
+    $sha256 = (Get-FileHash -LiteralPath $setupExePath -Algorithm SHA256).Hash.ToUpperInvariant()
+    $shaFilePath = Join-Path $repoRoot 'dist\WaktuSholat-Setup.exe.sha256'
+    [System.IO.File]::WriteAllText($shaFilePath, "$sha256  WaktuSholat-Setup.exe`n", (New-Object System.Text.UTF8Encoding($false)))
+
+    $trimmedBaseUrl = $DownloadBaseUrl.Trim().TrimEnd('/')
+    $downloadUrl = if ([string]::IsNullOrWhiteSpace($trimmedBaseUrl)) {
+        'https://example.com/releases/WaktuSholat-Setup.exe'
+    }
+    else {
+        "$trimmedBaseUrl/WaktuSholat-Setup.exe"
+    }
+
+    $manifestObject = [ordered]@{
+        version     = $Version
+        downloadUrl = $downloadUrl
+        sha256      = $sha256
+        notes       = "Waktu Sholat Desktop v$Version"
+    }
+    $manifestJson = ($manifestObject | ConvertTo-Json -Depth 2)
+    $manifestPath = Join-Path $repoRoot 'dist\latest.json'
+    [System.IO.File]::WriteAllText($manifestPath, "$manifestJson`n", (New-Object System.Text.UTF8Encoding($false)))
+
     Write-Host ''
-    Write-Host "Release build and installer verified: $setupExePath"
+    Write-Host "Release build and installer verified: $setupExePath (SHA-256: $sha256)"
 }
 finally {
     Pop-Location

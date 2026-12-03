@@ -68,6 +68,7 @@ public partial class App : Application
         var aladhan = new AladhanClient(_httpClient);
         var scheduleService = new PrayerScheduleService(cache, myQuran, aladhan);
         var ipLocationClient = new IpLocationClient(_httpClient);
+        var updateService = new AppUpdateService(_httpClient);
 
         _audioPlayer = new AudioPlayerService(Dispatcher);
         _trayController = new TrayController(
@@ -77,6 +78,7 @@ public partial class App : Application
             settingsStore,
             scheduleService,
             ipLocationClient,
+            updateService,
             _audioPlayer,
             _themeService,
             ApplyTheme,

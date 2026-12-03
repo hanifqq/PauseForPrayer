@@ -63,6 +63,9 @@ public sealed class SettingsStore
 
         settings.PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes);
         settings.ManualOffsetMinutes = AppSettings.ClampManualOffset(settings.ManualOffsetMinutes);
+        settings.UpdateFeedUrl = string.IsNullOrWhiteSpace(settings.UpdateFeedUrl)
+            ? null
+            : settings.UpdateFeedUrl!.Trim();
         return settings;
     }
 
@@ -89,7 +92,9 @@ public sealed class SettingsStore
             Method = source.Method,
             ManualOffsetMinutes = source.ManualOffsetMinutes,
             Language = source.Language,
-            AutoStart = source.AutoStart
+            AutoStart = source.AutoStart,
+            AutoUpdateEnabled = source.AutoUpdateEnabled,
+            UpdateFeedUrl = source.UpdateFeedUrl
         };
     }
 }
