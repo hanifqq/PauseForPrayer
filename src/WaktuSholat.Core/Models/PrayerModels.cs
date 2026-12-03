@@ -194,6 +194,9 @@ public sealed class AppSettings
     public int PrePrayerMinutes { get; set; } = 10;
 
     [DataMember]
+    public int NotificationDurationSeconds { get; set; } = 15;
+
+    [DataMember]
     public CalculationMethod Method { get; set; } = CalculationMethod.KemenagRI;
 
     [DataMember]
@@ -218,6 +221,7 @@ public sealed class AppSettings
         Location = LocationInfo.JakartaDefault();
         SilentMode = true;
         PrePrayerMinutes = 10;
+        NotificationDurationSeconds = 15;
         Method = CalculationMethod.KemenagRI;
         ManualOffsetMinutes = 0;
         Language = "id";
@@ -235,5 +239,11 @@ public sealed class AppSettings
     {
         0 or 5 or 10 or 15 or 30 => minutes,
         _ => 10
+    };
+
+    public static int NormalizeNotificationDurationSeconds(int seconds) => seconds switch
+    {
+        0 or 5 or 10 or 15 or 30 or 60 => seconds,
+        _ => 15
     };
 }

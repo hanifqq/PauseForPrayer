@@ -90,6 +90,47 @@ public class SchedulerAndCountdownTests
     }
 
     [Fact]
+    public void Countdown_DeterminesCurrentActivePrayerAcrossAllWindows()
+    {
+        var date = new DateTime(2026, 12, 3);
+        var today = CreateSchedule(date);
+        var tomorrow = CreateSchedule(date.AddDays(1));
+
+        var beforeSubuh = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(2, 0, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Isya, beforeSubuh.CurrentPrayer);
+        Assert.Equal(PrayerName.Subuh, beforeSubuh.TargetPrayer);
+
+        var duringSubuh = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(4, 30, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Subuh, duringSubuh.CurrentPrayer);
+        Assert.Equal(PrayerName.Syuruq, duringSubuh.TargetPrayer);
+
+        var betweenSyuruqAndDhuha = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(5, 30, 0)), today, tomorrow);
+        Assert.Null(betweenSyuruqAndDhuha.CurrentPrayer);
+        Assert.Equal(PrayerName.Dzuhur, betweenSyuruqAndDhuha.TargetPrayer);
+
+        var duringDhuha = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(9, 0, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Dhuha, duringDhuha.CurrentPrayer);
+        Assert.Equal(PrayerName.Dzuhur, duringDhuha.TargetPrayer);
+
+        var duringDzuhur = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(12, 30, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Dzuhur, duringDzuhur.CurrentPrayer);
+        Assert.Equal(PrayerName.Ashar, duringDzuhur.TargetPrayer);
+
+        var duringAshar = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(16, 58, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Ashar, duringAshar.CurrentPrayer);
+        Assert.Equal(PrayerName.Maghrib, duringAshar.TargetPrayer);
+
+        var duringMaghrib = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(18, 15, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Maghrib, duringMaghrib.CurrentPrayer);
+        Assert.Equal(PrayerName.Isya, duringMaghrib.TargetPrayer);
+
+        var duringIsyaNight = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(21, 0, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Isya, duringIsyaNight.CurrentPrayer);
+        Assert.Equal(PrayerName.Subuh, duringIsyaNight.TargetPrayer);
+        Assert.True(duringIsyaNight.IsTomorrowTarget);
+    }
+
+    [Fact]
     public void NotificationScheduler_FiresOnceAndAppliesTwoMinuteWakeGraceWindow()
     {
         var date = new DateTime(2026, 12, 2);

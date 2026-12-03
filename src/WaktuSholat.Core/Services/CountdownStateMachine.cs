@@ -10,13 +10,15 @@ public sealed class CountdownSnapshot
         DateTime targetDateTime,
         TimeSpan remaining,
         bool isTomorrowTarget,
-        DailyPrayerSchedule displaySchedule)
+        DailyPrayerSchedule displaySchedule,
+        PrayerName? currentPrayer = null)
     {
         TargetPrayer = targetPrayer;
         TargetDateTime = targetDateTime;
         Remaining = remaining;
         IsTomorrowTarget = isTomorrowTarget;
         DisplaySchedule = displaySchedule ?? throw new ArgumentNullException(nameof(displaySchedule));
+        CurrentPrayer = currentPrayer;
     }
 
     public PrayerName TargetPrayer { get; }
@@ -24,6 +26,7 @@ public sealed class CountdownSnapshot
     public TimeSpan Remaining { get; }
     public bool IsTomorrowTarget { get; }
     public DailyPrayerSchedule DisplaySchedule { get; }
+    public PrayerName? CurrentPrayer { get; }
 }
 
 public static class CountdownStateMachine
@@ -52,6 +55,7 @@ public static class CountdownStateMachine
         }
 
         DateTime todayDate = today.Date.Date;
+        PrayerName? currentPrayer = DetermineCurrentPrayer(now, today);
 
         foreach (PrayerName prayer in CountdownOrder)
         {
@@ -63,7 +67,8 @@ public static class CountdownStateMachine
                     targetDt,
                     targetDt - now,
                     isTomorrowTarget: false,
-                    today);
+                    today,
+                    currentPrayer);
             }
         }
 
@@ -79,6 +84,20 @@ public static class CountdownStateMachine
             tomorrowSubuh,
             remaining,
             isTomorrowTarget: true,
-            today);
+            today,
+            currentPrayer);
+    }
+
+    private static PrayerName? DetermineCurrentPrayer(DateTime now, DailyPrayerSchedule today)
+    {
+        DateTime todayDate = today.Date.Date;
+        if (now >= todayDate.Add(today.Isya)) return PrayerName.Isya;
+        if (now >= todayDate.Add(today.Maghrib)) return PrayerName.Maghrib;
+        if (now >= todayDate.Add(today.Ashar)) return PrayerName.Ashar;
+        if (now >= todayDate.Add(today.Dzuhur)) return PrayerName.Dzuhur;
+        if (now >= todayDate.Add(today.Dhuha)) return PrayerName.Dhuha;
+        if (now >= todayDate.Add(today.Syuruq)) return null;
+        if (now >= todayDate.Add(today.Subuh)) return PrayerName.Subuh;
+        return PrayerName.Isya;
     }
 }

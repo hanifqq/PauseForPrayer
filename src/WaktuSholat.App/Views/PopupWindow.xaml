@@ -240,12 +240,27 @@
                                     </Canvas>
                                 </Viewbox>
 
-                                <TextBlock x:Name="RowLabel"
-                                           Grid.Column="1"
-                                           Text="{Binding Label}"
-                                           FontSize="13"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="RowLabel"
+                                               Text="{Binding Label}"
+                                               FontSize="13"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <Border x:Name="ActiveBadgeBorder"
+                                            Visibility="Collapsed"
+                                            Background="{DynamicResource AccentBrush}"
+                                            CornerRadius="4"
+                                            Padding="6,1"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="ActiveBadgeText"
+                                                   Text="{Binding ActiveBadgeText}"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentForegroundBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+                                </StackPanel>
 
                                 <TextBlock x:Name="RowTime"
                                            Grid.Column="2"
@@ -262,6 +277,7 @@
                                 <Setter TargetName="RowIcon" Property="Fill" Value="{DynamicResource HighlightTextBrush}" />
                                 <Setter TargetName="RowLabel" Property="Foreground" Value="{DynamicResource HighlightTextBrush}" />
                                 <Setter TargetName="RowLabel" Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="ActiveBadgeBorder" Property="Visibility" Value="Visible" />
                                 <Setter TargetName="RowTime" Property="Foreground" Value="{DynamicResource HighlightTextBrush}" />
                                 <Setter TargetName="RowTime" Property="FontWeight" Value="Bold" />
                             </DataTrigger>

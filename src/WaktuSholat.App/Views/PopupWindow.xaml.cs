@@ -283,12 +283,15 @@ public partial class PopupWindow : Window
             "({0:HH:mm})",
             snapshot.TargetDateTime);
 
+        string activeBadge = Strings.Get("PopupCurrentPrayerBadge", lang);
         foreach (PrayerRowItem row in _prayerRows)
         {
             TimeSpan time = _todaySchedule.GetTime(row.Prayer);
             row.Label = Strings.PrayerLabel(row.Prayer, lang);
             row.TimeText = string.Format(CultureInfo.InvariantCulture, "{0:D2}:{1:D2}", time.Hours, time.Minutes);
-            row.IsHighlighted = !snapshot.IsTomorrowTarget && row.Prayer == snapshot.TargetPrayer;
+            bool isCurrent = snapshot.CurrentPrayer.HasValue && row.Prayer == snapshot.CurrentPrayer.Value;
+            row.IsHighlighted = isCurrent;
+            row.ActiveBadgeText = isCurrent ? activeBadge : string.Empty;
         }
     }
 
@@ -496,6 +499,7 @@ public partial class PopupWindow : Window
         private string _label = string.Empty;
         private string _timeText = string.Empty;
         private bool _isHighlighted;
+        private string _activeBadgeText = string.Empty;
 
         public PrayerRowItem(PrayerName prayer, Geometry? iconGeometry)
         {
@@ -541,6 +545,19 @@ public partial class PopupWindow : Window
                 {
                     _isHighlighted = value;
                     OnPropertyChanged(nameof(IsHighlighted));
+                }
+            }
+        }
+
+        public string ActiveBadgeText
+        {
+            get => _activeBadgeText;
+            set
+            {
+                if (!string.Equals(_activeBadgeText, value, StringComparison.Ordinal))
+                {
+                    _activeBadgeText = value;
+                    OnPropertyChanged(nameof(ActiveBadgeText));
                 }
             }
         }

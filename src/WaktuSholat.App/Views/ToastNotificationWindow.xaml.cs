@@ -22,6 +22,7 @@ public partial class ToastNotificationWindow : Window
     private readonly Action _onClickPopup;
     private readonly Action _onStopAudio;
     private readonly DispatcherTimer _autoCloseTimer;
+    private readonly int _durationSeconds;
     private bool _isClosing;
 
     public ToastNotificationWindow(
@@ -32,12 +33,14 @@ public partial class ToastNotificationWindow : Window
         bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
-        Action onStopAudio)
+        Action onStopAudio,
+        int durationSeconds = 15)
     {
         InitializeComponent();
 
         _onClickPopup = onClickPopup ?? throw new ArgumentNullException(nameof(onClickPopup));
         _onStopAudio = onStopAudio ?? throw new ArgumentNullException(nameof(onStopAudio));
+        _durationSeconds = durationSeconds < 0 ? 0 : durationSeconds;
 
         ApplyThemeResources(isLightTheme);
 
@@ -57,10 +60,12 @@ public partial class ToastNotificationWindow : Window
 
         _autoCloseTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
         {
-            Interval = TimeSpan.FromSeconds(8)
+            Interval = TimeSpan.FromSeconds(_durationSeconds > 0 ? _durationSeconds : 15)
         };
         _autoCloseTimer.Tick += OnAutoCloseTick;
 
+        MouseEnter += OnToastMouseEnter;
+        MouseLeave += OnToastMouseLeave;
         Loaded += OnToastLoaded;
         SizeChanged += OnToastSizeChanged;
         Closed += OnToastClosed;
@@ -74,17 +79,18 @@ public partial class ToastNotificationWindow : Window
         bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
-        Action onStopAudio)
+        Action onStopAudio,
+        int durationSeconds = 15)
     {
         Dispatcher? dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is not null && !dispatcher.CheckAccess())
         {
             dispatcher.BeginInvoke(new Action(() =>
-                ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio)));
+                ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio, durationSeconds)));
             return;
         }
 
-        ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio);
+        ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio, durationSeconds);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -111,7 +117,8 @@ public partial class ToastNotificationWindow : Window
         bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
-        Action onStopAudio)
+        Action onStopAudio,
+        int durationSeconds = 15)
     {
         if (_activeToast is not null)
         {
@@ -128,12 +135,16 @@ public partial class ToastNotificationWindow : Window
             showStopAudio,
             isLightTheme,
             onClickPopup,
-            onStopAudio);
+            onStopAudio,
+            durationSeconds);
 
         _activeToast = toast;
         toast.PositionBottomRight();
         toast.Show();
-        toast._autoCloseTimer.Start();
+        if (toast._durationSeconds > 0)
+        {
+            toast._autoCloseTimer.Start();
+        }
     }
 
     private void ApplyThemeResources(bool isLightTheme)
@@ -196,6 +207,22 @@ public partial class ToastNotificationWindow : Window
         PositionBottomRight();
     }
 
+    private void OnToastMouseEnter(object sender, MouseEventArgs e)
+    {
+        if (_durationSeconds > 0)
+        {
+            _autoCloseTimer.Stop();
+        }
+    }
+
+    private void OnToastMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_durationSeconds > 0 && !_isClosing)
+        {
+            _autoCloseTimer.Start();
+        }
+    }
+
     private void OnAutoCloseTick(object? sender, EventArgs e)
     {
         CloseSafely();
@@ -242,6 +269,8 @@ public partial class ToastNotificationWindow : Window
     {
         _autoCloseTimer.Stop();
         _autoCloseTimer.Tick -= OnAutoCloseTick;
+        MouseEnter -= OnToastMouseEnter;
+        MouseLeave -= OnToastMouseLeave;
 
         if (ReferenceEquals(_activeToast, this))
         {

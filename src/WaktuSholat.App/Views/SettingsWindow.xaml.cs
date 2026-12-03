@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
     private const string ManualCountrySentinel = "__MANUAL__";
 
     private static readonly int[] PrePrayerOptions = { 0, 5, 10, 15, 30 };
+    private static readonly int[] NotificationDurationOptions = { 5, 10, 15, 30, 60, 0 };
     private static readonly CalculationMethod[] MethodOptions =
     {
         CalculationMethod.KemenagRI,
@@ -121,6 +122,7 @@ public partial class SettingsWindow : Window
 
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes));
+            RebuildNotificationDurationOptions(_currentLanguage, AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds));
             RebuildMethodOptions(_currentLanguage, settings.Method);
             RebuildManualOffsetOptions(AppSettings.ClampManualOffset(settings.ManualOffsetMinutes));
             UpdateCustomAudioDisplay();
@@ -157,6 +159,7 @@ public partial class SettingsWindow : Window
         StopAudioButtonText.Text = Strings.Get("PopupStopAudio", lang);
         ClearAudioButtonText.Text = Strings.Get("SettingsClearAudioButton", lang);
         PrePrayerLabel.Text = Strings.Get("SettingsPrePrayerLabel", lang);
+        NotificationDurationLabel.Text = Strings.Get("SettingsNotificationDurationLabel", lang);
 
         ScheduleSectionHeader.Text = Strings.Get("SettingsScheduleSection", lang);
         MethodLabel.Text = Strings.Get("SettingsMethodLabel", lang);
@@ -204,6 +207,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(UtcOffsetTextBox, UtcOffsetLabel.Text);
         AutomationProperties.SetName(CustomAudioTextBox, CustomAudioLabel.Text);
         AutomationProperties.SetName(PrePrayerComboBox, PrePrayerLabel.Text);
+        AutomationProperties.SetName(NotificationDurationComboBox, NotificationDurationLabel.Text);
         AutomationProperties.SetName(MethodComboBox, MethodLabel.Text);
         AutomationProperties.SetName(ManualOffsetComboBox, ManualOffsetLabel.Text);
         AutomationProperties.SetName(LanguageComboBox, LanguageLabel.Text);
@@ -362,6 +366,28 @@ public partial class SettingsWindow : Window
 
         PrePrayerComboBox.ItemsSource = items;
         PrePrayerComboBox.SelectedItem = selected ?? items[0];
+    }
+
+    private void RebuildNotificationDurationOptions(string lang, int selectedSeconds)
+    {
+        var items = new List<OptionItem<int>>(NotificationDurationOptions.Length);
+        OptionItem<int>? selected = null;
+        string secondSuffix = Strings.Get("CommonSecondSuffix", lang);
+        string manualLabel = Strings.Get("SettingsNotificationDurationManual", lang);
+
+        foreach (int seconds in NotificationDurationOptions)
+        {
+            string label = seconds == 0 ? manualLabel : $"{seconds} {secondSuffix}";
+            var item = new OptionItem<int>(seconds, label);
+            items.Add(item);
+            if (seconds == selectedSeconds)
+            {
+                selected = item;
+            }
+        }
+
+        NotificationDurationComboBox.ItemsSource = items;
+        NotificationDurationComboBox.SelectedItem = selected ?? items[2];
     }
 
     private void RebuildMethodOptions(string lang, CalculationMethod selectedMethod)
@@ -1039,6 +1065,7 @@ public partial class SettingsWindow : Window
         _currentLanguage = nextLang;
 
         int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
+        int notificationDuration = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15;
         CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
             ? methodItem.Value
             : CalculationMethod.KemenagRI;
@@ -1056,6 +1083,7 @@ public partial class SettingsWindow : Window
                 _selectedCityId);
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, prePrayer);
+            RebuildNotificationDurationOptions(_currentLanguage, notificationDuration);
             RebuildMethodOptions(_currentLanguage, method);
             RebuildManualOffsetOptions(manualOffset);
             ApplyLocalization(_currentLanguage);
@@ -1110,6 +1138,7 @@ public partial class SettingsWindow : Window
         || ProvinceComboBox.IsDropDownOpen
         || CityComboBox.IsDropDownOpen
         || PrePrayerComboBox.IsDropDownOpen
+        || NotificationDurationComboBox.IsDropDownOpen
         || MethodComboBox.IsDropDownOpen
         || ManualOffsetComboBox.IsDropDownOpen
         || LanguageComboBox.IsDropDownOpen;
@@ -1150,6 +1179,7 @@ public partial class SettingsWindow : Window
         }
 
         int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
+        int notificationDuration = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15;
         CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
             ? methodItem.Value
             : CalculationMethod.KemenagRI;
@@ -1172,6 +1202,7 @@ public partial class SettingsWindow : Window
             SilentMode = SilentModeCheckBox.IsChecked == true,
             CustomAudioPath = string.IsNullOrWhiteSpace(_customAudioPath) ? null : _customAudioPath,
             PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(prePrayer),
+            NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(notificationDuration),
             Method = method,
             ManualOffsetMinutes = AppSettings.ClampManualOffset(manualOffset),
             Language = _currentLanguage,

@@ -504,7 +504,8 @@ public sealed class TrayController : IDisposable
                     showStopAudio: false,
                     _themeService.IsLightTheme,
                     PromptAndInstallReadyUpdate,
-                    () => { });
+                    () => { },
+                    _settings.NotificationDurationSeconds);
             }
         }
         catch (OperationCanceledException)
@@ -575,7 +576,7 @@ public sealed class TrayController : IDisposable
             UpdateTrayTooltip(DateTime.Now);
             if (_popupWindow is not null && _popupWindow.IsVisible)
             {
-                _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+                _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
             }
         }
         catch (OperationCanceledException)
@@ -693,7 +694,8 @@ public sealed class TrayController : IDisposable
             showStopAudio,
             _themeService.IsLightTheme,
             ShowPopup,
-            () => _audioPlayer.Stop());
+            () => _audioPlayer.Stop(),
+            _settings.NotificationDurationSeconds);
     }
 
     private void ToggleSilentMode()
@@ -935,7 +937,7 @@ public sealed class TrayController : IDisposable
 
                 if (_popupWindow is not null && _popupWindow.IsVisible)
                 {
-                    _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying);
+                    _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
                 }
             }
 

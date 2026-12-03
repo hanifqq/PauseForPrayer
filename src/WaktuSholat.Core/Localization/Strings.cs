@@ -29,6 +29,7 @@ public static class Strings
         ["CommonDisabled"] = new("Nonaktif", "Disabled"),
         ["CommonOff"] = new("Mati", "Off"),
         ["CommonMinuteSuffix"] = new("menit", "minutes"),
+        ["CommonSecondSuffix"] = new("detik", "seconds"),
 
         ["TrayOpenSchedule"] = new("Buka Jadwal", "Open Schedule"),
         ["TraySilentMode"] = new("Mode Senyap", "Silent Mode"),
@@ -49,6 +50,7 @@ public static class Strings
         ["PopupCountdownFormat"] = new("Menuju {0} dalam {1}", "{0} in {1}"),
         ["PopupTomorrowSubuhCountdown"] = new("Menuju Subuh besok dalam {0}", "Tomorrow's Fajr in {0}"),
         ["PopupTodayScheduleTitle"] = new("Jadwal Hari Ini", "Today's Schedule"),
+        ["PopupCurrentPrayerBadge"] = new("Saat ini", "Now"),
         ["PopupLocationFallbackBanner"] = new(
             "Lokasi sementara: Jakarta. Klik untuk memilih kota Anda.",
             "Temporary location: Jakarta. Click to choose your city."),
@@ -102,6 +104,8 @@ public static class Strings
         ["SettingsTestAudioButton"] = new("Uji Suara", "Test Sound"),
         ["SettingsClearAudioButton"] = new("Hapus Pilihan", "Clear"),
         ["SettingsPrePrayerLabel"] = new("Pengingat Pra-waktu", "Pre-Prayer Reminder"),
+        ["SettingsNotificationDurationLabel"] = new("Durasi Tampil Notifikasi", "Notification Display Duration"),
+        ["SettingsNotificationDurationManual"] = new("Sampai ditutup manual", "Until closed manually"),
         ["SettingsAudioFilter"] = new("File Audio (*.mp3;*.wav)|*.mp3;*.wav", "Audio Files (*.mp3;*.wav)|*.mp3;*.wav"),
 
         ["SettingsScheduleSection"] = new("Jadwal & Metode Hisab", "Schedule & Calculation Method"),
