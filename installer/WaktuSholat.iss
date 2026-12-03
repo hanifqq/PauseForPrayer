@@ -26,7 +26,7 @@ Name: "autostart"; Description: "Mulai otomatis saat Windows menyala / Start aut
 Source: "..\src\WaktuSholat.App\bin\Release\net48\WaktuSholat.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\WaktuSholat.App\bin\Release\net48\WaktuSholat.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\src\WaktuSholat.App\bin\Release\net48\*.exe.config"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "generated\cities.txt"; Flags: dontcopy
+Source: "generated\locations.txt"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\Waktu Sholat"; Filename: "{app}\WaktuSholat.exe"
@@ -39,17 +39,34 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\WaktuSholat.exe"; Description: "Jalankan Waktu Sholat"; Flags: nowait postinstall skipifsilent
 
 [Code]
+type
+  TLocationEntry = record
+    CountryCode: String;
+    CountryName: String;
+    Province: String;
+    CityKey: String;
+    CityName: String;
+  end;
+
 var
   LocationPage: TWizardPage;
-  LocationSearchEdit: TNewEdit;
-  LocationListBox: TNewListBox;
+  ChooseLocationRadio: TNewRadioButton;
+  AutoIpRadio: TNewRadioButton;
+  CountryCombo: TNewComboBox;
+  ProvinceCombo: TNewComboBox;
+  CityCombo: TNewComboBox;
   LocationSelectedLabel: TNewStaticText;
-  AllCityIds: array of String;
-  AllCityLabels: array of String;
-  FilteredCityIds: array of String;
-  FilteredCityLabels: array of String;
-  SelectedCityId: String;
-  SelectedCityLabel: String;
+
+  AllEntries: array of TLocationEntry;
+  CountryCodes: array of String;
+  CountryNames: array of String;
+  FilteredProvinces: array of String;
+  FilteredCityKeys: array of String;
+  FilteredCityNames: array of String;
+
+  SelectedCityKey: String;
+  SelectedSummaryText: String;
+  IsPopulating: Boolean;
 
 procedure CloseRunningApp();
 var
@@ -77,215 +94,381 @@ begin
   Result := True;
 end;
 
-procedure LoadCityListData();
+function SplitFiveFields(const Line: String; var Entry: TLocationEntry): Boolean;
 var
-  RawLines: TArrayOfString;
-  I, PipePos, ValidCount: Integer;
-  LineText, CityId, CityLabel: String;
+  Rest: String;
+  P: Integer;
+  Fields: array[0..4] of String;
+  Idx: Integer;
 begin
-  ExtractTemporaryFile('cities.txt');
-  if not LoadStringsFromFile(ExpandConstant('{tmp}\cities.txt'), RawLines) then
+  Result := False;
+  Rest := Trim(Line);
+  for Idx := 0 to 3 do
   begin
-    SetArrayLength(AllCityIds, 0);
-    SetArrayLength(AllCityLabels, 0);
+    P := Pos('|', Rest);
+    if P <= 1 then
+      Exit;
+    Fields[Idx] := Trim(Copy(Rest, 1, P - 1));
+    Rest := Copy(Rest, P + 1, Length(Rest) - P);
+  end;
+  Fields[4] := Trim(Rest);
+  if (Fields[0] = '') or (Fields[1] = '') or (Fields[2] = '') or (Fields[3] = '') or (Fields[4] = '') then
     Exit;
-  end;
 
-  SetArrayLength(AllCityIds, GetArrayLength(RawLines));
-  SetArrayLength(AllCityLabels, GetArrayLength(RawLines));
-  ValidCount := 0;
-
-  for I := 0 to GetArrayLength(RawLines) - 1 do
-  begin
-    LineText := Trim(RawLines[I]);
-    PipePos := Pos('|', LineText);
-    if PipePos > 1 then
-    begin
-      CityId := Trim(Copy(LineText, 1, PipePos - 1));
-      CityLabel := Trim(Copy(LineText, PipePos + 1, Length(LineText) - PipePos));
-      if (CityId <> '') and (CityLabel <> '') then
-      begin
-        AllCityIds[ValidCount] := CityId;
-        AllCityLabels[ValidCount] := CityLabel;
-        ValidCount := ValidCount + 1;
-      end;
-    end;
-  end;
-
-  SetArrayLength(AllCityIds, ValidCount);
-  SetArrayLength(AllCityLabels, ValidCount);
+  Entry.CountryCode := Fields[0];
+  Entry.CountryName := Fields[1];
+  Entry.Province := Fields[2];
+  Entry.CityKey := Fields[3];
+  Entry.CityName := Fields[4];
+  Result := True;
 end;
 
-function MatchesAllTokens(const Text, Query: String): Boolean;
+function IndexOfString(const Arr: array of String; Count: Integer; const Value: String): Integer;
 var
-  Remaining, Token, LowerText: String;
-  SpacePos: Integer;
+  I: Integer;
 begin
-  Result := True;
-  Remaining := Trim(Lowercase(Query));
-  if Remaining = '' then
-    Exit;
-
-  LowerText := Lowercase(Text);
-  while Remaining <> '' do
+  Result := -1;
+  for I := 0 to Count - 1 do
   begin
-    SpacePos := Pos(' ', Remaining);
-    if SpacePos > 0 then
+    if CompareText(Arr[I], Value) = 0 then
     begin
-      Token := Trim(Copy(Remaining, 1, SpacePos - 1));
-      Remaining := Trim(Copy(Remaining, SpacePos + 1, Length(Remaining) - SpacePos));
-    end
-    else
-    begin
-      Token := Remaining;
-      Remaining := '';
-    end;
-
-    if (Token <> '') and (Pos(Token, LowerText) = 0) then
-    begin
-      Result := False;
+      Result := I;
       Exit;
     end;
   end;
 end;
 
-procedure UpdateSelectedLabel();
-begin
-  if SelectedCityLabel = '' then
-    LocationSelectedLabel.Caption := 'Lokasi dipilih: Deteksi otomatis lewat IP'
-  else
-    LocationSelectedLabel.Caption := 'Lokasi dipilih: ' + SelectedCityLabel;
-end;
-
-procedure PopulateLocationList(const Query: String);
+procedure LoadLocationsData();
 var
-  I, MatchCount, TargetIdx, MaxAlloc: Integer;
-  AutoLabel: String;
-  IsEmptyQuery: Boolean;
+  RawLines: TArrayOfString;
+  I, ValidCount, CountryCount: Integer;
+  Entry: TLocationEntry;
 begin
-  IsEmptyQuery := Trim(Query) = '';
-  MaxAlloc := GetArrayLength(AllCityIds) + 1;
-  SetArrayLength(FilteredCityIds, MaxAlloc);
-  SetArrayLength(FilteredCityLabels, MaxAlloc);
-  LocationListBox.Items.Clear;
-  MatchCount := 0;
-
-  if IsEmptyQuery then
+  ExtractTemporaryFile('locations.txt');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\locations.txt'), RawLines) then
   begin
-    AutoLabel := 'Deteksi otomatis lewat IP saat pertama dijalankan';
-    FilteredCityIds[MatchCount] := '';
-    FilteredCityLabels[MatchCount] := AutoLabel;
-    LocationListBox.Items.Add(AutoLabel);
-    MatchCount := MatchCount + 1;
+    SetArrayLength(AllEntries, 0);
+    SetArrayLength(CountryCodes, 0);
+    SetArrayLength(CountryNames, 0);
+    Exit;
   end;
 
-  for I := 0 to GetArrayLength(AllCityIds) - 1 do
-  begin
-    if MatchesAllTokens(AllCityLabels[I], Query) then
-    begin
-      FilteredCityIds[MatchCount] := AllCityIds[I];
-      FilteredCityLabels[MatchCount] := AllCityLabels[I];
-      LocationListBox.Items.Add(AllCityLabels[I]);
-      MatchCount := MatchCount + 1;
-    end;
-  end;
+  SetArrayLength(AllEntries, GetArrayLength(RawLines));
+  SetArrayLength(CountryCodes, GetArrayLength(RawLines));
+  SetArrayLength(CountryNames, GetArrayLength(RawLines));
+  ValidCount := 0;
+  CountryCount := 0;
 
-  SetArrayLength(FilteredCityIds, MatchCount);
-  SetArrayLength(FilteredCityLabels, MatchCount);
-
-  if MatchCount > 0 then
+  for I := 0 to GetArrayLength(RawLines) - 1 do
   begin
-    TargetIdx := 0;
-    for I := 0 to MatchCount - 1 do
+    if SplitFiveFields(RawLines[I], Entry) then
     begin
-      if FilteredCityIds[I] = SelectedCityId then
+      AllEntries[ValidCount] := Entry;
+      ValidCount := ValidCount + 1;
+
+      if IndexOfString(CountryCodes, CountryCount, Entry.CountryCode) < 0 then
       begin
-        TargetIdx := I;
-        Break;
+        CountryCodes[CountryCount] := Entry.CountryCode;
+        CountryNames[CountryCount] := Entry.CountryName;
+        CountryCount := CountryCount + 1;
       end;
     end;
-    LocationListBox.ItemIndex := TargetIdx;
-    SelectedCityId := FilteredCityIds[TargetIdx];
-    SelectedCityLabel := FilteredCityLabels[TargetIdx];
+  end;
+
+  SetArrayLength(AllEntries, ValidCount);
+  SetArrayLength(CountryCodes, CountryCount);
+  SetArrayLength(CountryNames, CountryCount);
+end;
+
+procedure UpdateLocationSummary();
+var
+  CountryName, ProvinceName: String;
+  CIdx, PIdx, CityIdx: Integer;
+begin
+  if AutoIpRadio.Checked then
+  begin
+    SelectedCityKey := '';
+    SelectedSummaryText := 'Deteksi otomatis lewat IP saat pertama dijalankan';
   end
   else
   begin
-    LocationListBox.ItemIndex := -1;
+    CIdx := CountryCombo.ItemIndex;
+    PIdx := ProvinceCombo.ItemIndex;
+    CityIdx := CityCombo.ItemIndex;
+    if (CIdx >= 0) and (PIdx >= 0) and (CityIdx >= 0) then
+    begin
+      CountryName := CountryNames[CIdx];
+      ProvinceName := FilteredProvinces[PIdx];
+      SelectedCityKey := FilteredCityKeys[CityIdx];
+      SelectedSummaryText := FilteredCityNames[CityIdx] + ', ' + ProvinceName + ', ' + CountryName;
+    end
+    else
+    begin
+      SelectedCityKey := '';
+      SelectedSummaryText := 'Kota Jakarta, DKI Jakarta, Indonesia';
+    end;
   end;
 
-  UpdateSelectedLabel();
+  LocationSelectedLabel.Caption := 'Lokasi dipilih: ' + SelectedSummaryText;
 end;
 
-procedure OnLocationSearchChange(Sender: TObject);
+procedure PopulateCityCombo(const CountryCode, Province, PreferredCityKey: String);
+var
+  I, Count, TargetIdx: Integer;
 begin
-  PopulateLocationList(LocationSearchEdit.Text);
+  SetArrayLength(FilteredCityKeys, GetArrayLength(AllEntries));
+  SetArrayLength(FilteredCityNames, GetArrayLength(AllEntries));
+  CityCombo.Items.Clear;
+  Count := 0;
+  TargetIdx := 0;
+
+  for I := 0 to GetArrayLength(AllEntries) - 1 do
+  begin
+    if (CompareText(AllEntries[I].CountryCode, CountryCode) = 0) and
+       (CompareText(AllEntries[I].Province, Province) = 0) then
+    begin
+      FilteredCityKeys[Count] := AllEntries[I].CityKey;
+      FilteredCityNames[Count] := AllEntries[I].CityName;
+      CityCombo.Items.Add(AllEntries[I].CityName);
+      if (PreferredCityKey <> '') and (CompareText(AllEntries[I].CityKey, PreferredCityKey) = 0) then
+        TargetIdx := Count;
+      Count := Count + 1;
+    end;
+  end;
+
+  SetArrayLength(FilteredCityKeys, Count);
+  SetArrayLength(FilteredCityNames, Count);
+  if Count > 0 then
+    CityCombo.ItemIndex := TargetIdx
+  else
+    CityCombo.ItemIndex := -1;
 end;
 
-procedure OnLocationListClick(Sender: TObject);
+procedure PopulateProvinceCombo(const CountryCode, PreferredProvince, PreferredCityKey: String);
+var
+  I, Count, TargetIdx: Integer;
+  ChosenProvince: String;
+begin
+  SetArrayLength(FilteredProvinces, GetArrayLength(AllEntries));
+  ProvinceCombo.Items.Clear;
+  Count := 0;
+  TargetIdx := 0;
+
+  for I := 0 to GetArrayLength(AllEntries) - 1 do
+  begin
+    if CompareText(AllEntries[I].CountryCode, CountryCode) = 0 then
+    begin
+      if IndexOfString(FilteredProvinces, Count, AllEntries[I].Province) < 0 then
+      begin
+        FilteredProvinces[Count] := AllEntries[I].Province;
+        ProvinceCombo.Items.Add(AllEntries[I].Province);
+        if (PreferredProvince <> '') and (CompareText(AllEntries[I].Province, PreferredProvince) = 0) then
+          TargetIdx := Count;
+        Count := Count + 1;
+      end;
+    end;
+  end;
+
+  SetArrayLength(FilteredProvinces, Count);
+  if Count > 0 then
+  begin
+    ProvinceCombo.ItemIndex := TargetIdx;
+    ChosenProvince := FilteredProvinces[TargetIdx];
+  end
+  else
+  begin
+    ProvinceCombo.ItemIndex := -1;
+    ChosenProvince := '';
+  end;
+
+  PopulateCityCombo(CountryCode, ChosenProvince, PreferredCityKey);
+end;
+
+procedure SyncComboEnabledState();
+var
+  ManualMode: Boolean;
+begin
+  ManualMode := ChooseLocationRadio.Checked;
+  CountryCombo.Enabled := ManualMode;
+  ProvinceCombo.Enabled := ManualMode;
+  CityCombo.Enabled := ManualMode;
+end;
+
+procedure OnCountryComboChange(Sender: TObject);
 var
   Idx: Integer;
+  Code, PrefProv, PrefCity: String;
 begin
-  Idx := LocationListBox.ItemIndex;
-  if (Idx >= 0) and (Idx < GetArrayLength(FilteredCityIds)) then
-  begin
-    SelectedCityId := FilteredCityIds[Idx];
-    SelectedCityLabel := FilteredCityLabels[Idx];
-    UpdateSelectedLabel();
+  if IsPopulating then
+    Exit;
+
+  Idx := CountryCombo.ItemIndex;
+  if (Idx < 0) or (Idx >= GetArrayLength(CountryCodes)) then
+    Exit;
+
+  IsPopulating := True;
+  try
+    Code := CountryCodes[Idx];
+    if CompareText(Code, 'ID') = 0 then
+    begin
+      PrefProv := 'DKI Jakarta';
+      PrefCity := '1301';
+    end
+    else
+    begin
+      PrefProv := '';
+      PrefCity := '';
+    end;
+    PopulateProvinceCombo(Code, PrefProv, PrefCity);
+    UpdateLocationSummary();
+  finally
+    IsPopulating := False;
   end;
+end;
+
+procedure OnProvinceComboChange(Sender: TObject);
+var
+  CIdx, PIdx: Integer;
+begin
+  if IsPopulating then
+    Exit;
+
+  CIdx := CountryCombo.ItemIndex;
+  PIdx := ProvinceCombo.ItemIndex;
+  if (CIdx < 0) or (PIdx < 0) then
+    Exit;
+
+  IsPopulating := True;
+  try
+    PopulateCityCombo(CountryCodes[CIdx], FilteredProvinces[PIdx], '');
+    UpdateLocationSummary();
+  finally
+    IsPopulating := False;
+  end;
+end;
+
+procedure OnCityComboChange(Sender: TObject);
+begin
+  if IsPopulating then
+    Exit;
+  UpdateLocationSummary();
+end;
+
+procedure OnLocationModeClick(Sender: TObject);
+begin
+  SyncComboEnabledState();
+  UpdateLocationSummary();
 end;
 
 procedure InitializeWizard();
 var
-  SearchPrompt: TNewStaticText;
+  CountryLabel, ProvinceLabel, CityLabel: TNewStaticText;
+  I, DefaultCountryIdx: Integer;
 begin
-  LoadCityListData();
-  SelectedCityId := '';
-  SelectedCityLabel := 'Deteksi otomatis lewat IP saat pertama dijalankan';
+  LoadLocationsData();
 
   LocationPage := CreateCustomPage(
     wpSelectTasks,
     'Pilih Lokasi Sholat',
-    'Pilih kota atau kabupaten Anda agar jadwal langsung akurat saat aplikasi berjalan pertama kali.');
+    'Pilih negara, provinsi, dan kabupaten/kota agar jadwal langsung akurat saat aplikasi berjalan pertama kali.');
 
-  SearchPrompt := TNewStaticText.Create(LocationPage);
-  SearchPrompt.Parent := LocationPage.Surface;
-  SearchPrompt.Left := 0;
-  SearchPrompt.Top := 0;
-  SearchPrompt.Caption := 'Cari nama kota atau provinsi (misal: Cilacap atau Jawa Tengah):';
+  ChooseLocationRadio := TNewRadioButton.Create(LocationPage);
+  ChooseLocationRadio.Parent := LocationPage.Surface;
+  ChooseLocationRadio.Left := 0;
+  ChooseLocationRadio.Top := 0;
+  ChooseLocationRadio.Width := LocationPage.SurfaceWidth;
+  ChooseLocationRadio.Caption := 'Pilih lokasi sekarang (diurutkan sesuai abjad):';
+  ChooseLocationRadio.Checked := True;
+  ChooseLocationRadio.OnClick := @OnLocationModeClick;
 
-  LocationSearchEdit := TNewEdit.Create(LocationPage);
-  LocationSearchEdit.Parent := LocationPage.Surface;
-  LocationSearchEdit.Left := 0;
-  LocationSearchEdit.Top := SearchPrompt.Top + SearchPrompt.Height + ScaleY(6);
-  LocationSearchEdit.Width := LocationPage.SurfaceWidth;
-  LocationSearchEdit.OnChange := @OnLocationSearchChange;
+  CountryLabel := TNewStaticText.Create(LocationPage);
+  CountryLabel.Parent := LocationPage.Surface;
+  CountryLabel.Left := ScaleX(18);
+  CountryLabel.Top := ChooseLocationRadio.Top + ChooseLocationRadio.Height + ScaleY(8);
+  CountryLabel.Caption := 'Negara:';
 
-  LocationListBox := TNewListBox.Create(LocationPage);
-  LocationListBox.Parent := LocationPage.Surface;
-  LocationListBox.Left := 0;
-  LocationListBox.Top := LocationSearchEdit.Top + LocationSearchEdit.Height + ScaleY(8);
-  LocationListBox.Width := LocationPage.SurfaceWidth;
-  LocationListBox.Height := ScaleY(140);
-  LocationListBox.OnClick := @OnLocationListClick;
+  CountryCombo := TNewComboBox.Create(LocationPage);
+  CountryCombo.Parent := LocationPage.Surface;
+  CountryCombo.Left := ScaleX(18);
+  CountryCombo.Top := CountryLabel.Top + CountryLabel.Height + ScaleY(3);
+  CountryCombo.Width := LocationPage.SurfaceWidth - ScaleX(18);
+  CountryCombo.Style := csDropDownList;
+  CountryCombo.OnChange := @OnCountryComboChange;
+
+  ProvinceLabel := TNewStaticText.Create(LocationPage);
+  ProvinceLabel.Parent := LocationPage.Surface;
+  ProvinceLabel.Left := ScaleX(18);
+  ProvinceLabel.Top := CountryCombo.Top + CountryCombo.Height + ScaleY(8);
+  ProvinceLabel.Caption := 'Provinsi / Wilayah:';
+
+  ProvinceCombo := TNewComboBox.Create(LocationPage);
+  ProvinceCombo.Parent := LocationPage.Surface;
+  ProvinceCombo.Left := ScaleX(18);
+  ProvinceCombo.Top := ProvinceLabel.Top + ProvinceLabel.Height + ScaleY(3);
+  ProvinceCombo.Width := LocationPage.SurfaceWidth - ScaleX(18);
+  ProvinceCombo.Style := csDropDownList;
+  ProvinceCombo.OnChange := @OnProvinceComboChange;
+
+  CityLabel := TNewStaticText.Create(LocationPage);
+  CityLabel.Parent := LocationPage.Surface;
+  CityLabel.Left := ScaleX(18);
+  CityLabel.Top := ProvinceCombo.Top + ProvinceCombo.Height + ScaleY(8);
+  CityLabel.Caption := 'Kabupaten / Kota:';
+
+  CityCombo := TNewComboBox.Create(LocationPage);
+  CityCombo.Parent := LocationPage.Surface;
+  CityCombo.Left := ScaleX(18);
+  CityCombo.Top := CityLabel.Top + CityLabel.Height + ScaleY(3);
+  CityCombo.Width := LocationPage.SurfaceWidth - ScaleX(18);
+  CityCombo.Style := csDropDownList;
+  CityCombo.OnChange := @OnCityComboChange;
+
+  AutoIpRadio := TNewRadioButton.Create(LocationPage);
+  AutoIpRadio.Parent := LocationPage.Surface;
+  AutoIpRadio.Left := 0;
+  AutoIpRadio.Top := CityCombo.Top + CityCombo.Height + ScaleY(12);
+  AutoIpRadio.Width := LocationPage.SurfaceWidth;
+  AutoIpRadio.Caption := 'Deteksi otomatis lewat IP saat pertama dijalankan';
+  AutoIpRadio.OnClick := @OnLocationModeClick;
 
   LocationSelectedLabel := TNewStaticText.Create(LocationPage);
   LocationSelectedLabel.Parent := LocationPage.Surface;
   LocationSelectedLabel.Left := 0;
-  LocationSelectedLabel.Top := LocationListBox.Top + LocationListBox.Height + ScaleY(8);
+  LocationSelectedLabel.Top := AutoIpRadio.Top + AutoIpRadio.Height + ScaleY(10);
   LocationSelectedLabel.Width := LocationPage.SurfaceWidth;
 
-  PopulateLocationList('');
+  IsPopulating := True;
+  try
+    DefaultCountryIdx := 0;
+    for I := 0 to GetArrayLength(CountryCodes) - 1 do
+    begin
+      CountryCombo.Items.Add(CountryNames[I]);
+      if CompareText(CountryCodes[I], 'ID') = 0 then
+        DefaultCountryIdx := I;
+    end;
+
+    if GetArrayLength(CountryCodes) > 0 then
+    begin
+      CountryCombo.ItemIndex := DefaultCountryIdx;
+      PopulateProvinceCombo(CountryCodes[DefaultCountryIdx], 'DKI Jakarta', '1301');
+    end;
+
+    SyncComboEnabledState();
+    UpdateLocationSummary();
+  finally
+    IsPopulating := False;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
-  if (CurStep = ssPostInstall) and (SelectedCityId <> '') then
+  if (CurStep = ssPostInstall) and ChooseLocationRadio.Checked and (SelectedCityKey <> '') then
   begin
     Exec(
       ExpandConstant('{app}\WaktuSholat.exe'),
-      '--set-city ' + SelectedCityId,
+      '--set-city ' + SelectedCityKey,
       '',
       SW_HIDE,
       ewWaitUntilTerminated,

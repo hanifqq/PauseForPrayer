@@ -48,6 +48,11 @@ public static class IndonesianCityCatalog
             }
         }
 
+        matches.Sort((a, b) =>
+        {
+            int cmp = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            return cmp != 0 ? cmp : string.Compare(a.Province, b.Province, StringComparison.OrdinalIgnoreCase);
+        });
         return matches.AsReadOnly();
     }
 

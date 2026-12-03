@@ -20,6 +20,8 @@ namespace WaktuSholat.App.Views;
 
 public partial class SettingsWindow : Window
 {
+    private const string ManualCountrySentinel = "__MANUAL__";
+
     private static readonly int[] PrePrayerOptions = { 0, 5, 10, 15, 30 };
     private static readonly CalculationMethod[] MethodOptions =
     {
@@ -93,7 +95,7 @@ public partial class SettingsWindow : Window
             LongitudeTextBox.Text = loc.Longitude.ToString("F4", CultureInfo.InvariantCulture);
             UtcOffsetTextBox.Text = loc.UtcOffsetMinutes.ToString(CultureInfo.InvariantCulture);
 
-            RefreshCityList(string.Empty, _selectedCityId);
+            RebuildLocationCascades(_currentLanguage, _selectedCountryCode, _selectedProvince, _selectedCityId);
 
             SilentModeCheckBox.IsChecked = settings.SilentMode;
             AutoStartCheckBox.IsChecked = settings.AutoStart;
@@ -115,8 +117,10 @@ public partial class SettingsWindow : Window
         Title = Strings.Get("SettingsTitle", lang);
         LocationSectionHeader.Text = Strings.Get("SettingsLocationSection", lang);
         DetectIpButtonText.Text = Strings.Get(_isDetectingIp ? "SettingsDetectingIp" : "SettingsDetectIpButton", lang);
-        IndonesianCityLabel.Text = Strings.Get("SettingsIndonesianCityLabel", lang);
-        CitySearchPlaceholder.Text = Strings.Get("SettingsSearchCityPlaceholder", lang);
+        CountryLabel.Text = Strings.Get("SettingsCountryLabel", lang);
+        ProvinceLabel.Text = Strings.Get("SettingsProvinceLabel", lang);
+        CityLabel.Text = Strings.Get("SettingsCityLabel", lang);
+        CitySearchPlaceholder.Text = Strings.Get("SettingsQuickSearchPlaceholder", lang);
         CitySearchPlaceholder.Visibility = string.IsNullOrEmpty(CitySearchTextBox.Text)
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -147,12 +151,15 @@ public partial class SettingsWindow : Window
         SaveButton.Content = Strings.Get("CommonSave", lang);
         ValidationErrorTextBlock.Text = Strings.Get("SettingsValidationError", lang);
 
-        AutomationProperties.SetName(CitySearchTextBox, Strings.Get("SettingsSearchCityPlaceholder", lang));
+        AutomationProperties.SetName(CountryComboBox, CountryLabel.Text);
+        AutomationProperties.SetName(ProvinceComboBox, ProvinceLabel.Text);
+        AutomationProperties.SetName(CityComboBox, CityLabel.Text);
+        AutomationProperties.SetName(CitySearchTextBox, Strings.Get("SettingsQuickSearchPlaceholder", lang));
         AutomationProperties.SetName(ClearCitySearchButton, Strings.Get("SettingsClearSearchButton", lang));
         ClearCitySearchButton.ToolTip = Strings.Get("SettingsClearSearchButton", lang);
-        AutomationProperties.SetName(CityListBox, IndonesianCityLabel.Text);
+        AutomationProperties.SetName(CityListBox, CityLabel.Text);
         CityNoResultsText.Text = Strings.Get("SettingsCitySearchNoResults", lang);
-        UpdateCitySearchStatus(CityListBox.Items.Count, !string.IsNullOrWhiteSpace(CitySearchTextBox.Text));
+        UpdateCitySearchStatus(CityListBox.Items.Count);
         AutomationProperties.SetName(LocationNameTextBox, LocationNameLabel.Text);
         AutomationProperties.SetName(LatitudeTextBox, LatitudeLabel.Text);
         AutomationProperties.SetName(LongitudeTextBox, LongitudeLabel.Text);
@@ -166,13 +173,86 @@ public partial class SettingsWindow : Window
         UpdateCustomAudioDisplay();
     }
 
-    private void RefreshCityList(string query, string? preferredCityId)
+    private void RebuildLocationCascades(string lang, string? preferredCountryCode, string? preferredProvince, string? preferredCityId)
     {
-        IReadOnlyList<LocationInfo> matches = IndonesianCityCatalog.Search(query);
-        var items = new List<CityChoice>(matches.Count);
+        IReadOnlyList<CountryEntry> countries = LocationCatalog.GetCountries(lang);
+        var countryItems = new List<OptionItem<string>>(countries.Count + 1);
+        OptionItem<string>? selectedCountry = null;
+
+        bool matchedCatalog = !string.IsNullOrWhiteSpace(preferredCityId) && LocationCatalog.FindByKey(preferredCityId) is not null;
+        string targetCountry = string.IsNullOrWhiteSpace(preferredCountryCode) ? "ID" : preferredCountryCode!.Trim().ToUpperInvariant();
+
+        foreach (CountryEntry entry in countries)
+        {
+            var item = new OptionItem<string>(entry.Code, entry.GetName(lang));
+            countryItems.Add(item);
+            if ((matchedCatalog || string.Equals(targetCountry, "ID", StringComparison.OrdinalIgnoreCase)) &&
+                string.Equals(entry.Code, targetCountry, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedCountry = item;
+            }
+        }
+
+        var manualItem = new OptionItem<string>(ManualCountrySentinel, Strings.Get("SettingsCountryManualOption", lang));
+        countryItems.Add(manualItem);
+
+        if (selectedCountry is null)
+        {
+            selectedCountry = manualItem;
+        }
+
+        CountryComboBox.ItemsSource = countryItems;
+        CountryComboBox.SelectedItem = selectedCountry;
+
+        if (string.Equals(selectedCountry.Value, ManualCountrySentinel, StringComparison.Ordinal))
+        {
+            ProvinceComboBox.ItemsSource = Array.Empty<string>();
+            ProvinceComboBox.SelectedItem = null;
+            ProvinceComboBox.IsEnabled = false;
+            CityComboBox.ItemsSource = Array.Empty<CityChoice>();
+            CityComboBox.SelectedItem = null;
+            CityComboBox.IsEnabled = false;
+            return;
+        }
+
+        PopulateProvinceAndCityCascades(selectedCountry.Value, preferredProvince, preferredCityId);
+    }
+
+    private void PopulateProvinceAndCityCascades(string countryCode, string? preferredProvince, string? preferredCityId)
+    {
+        IReadOnlyList<string> provinces = LocationCatalog.GetProvinces(countryCode);
+        ProvinceComboBox.ItemsSource = provinces;
+        ProvinceComboBox.IsEnabled = provinces.Count > 0;
+
+        string? selectedProvince = null;
+        if (!string.IsNullOrWhiteSpace(preferredProvince))
+        {
+            foreach (string prov in provinces)
+            {
+                if (string.Equals(prov, preferredProvince!.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    selectedProvince = prov;
+                    break;
+                }
+            }
+        }
+
+        if (selectedProvince is null && provinces.Count > 0)
+        {
+            selectedProvince = provinces[0];
+        }
+
+        ProvinceComboBox.SelectedItem = selectedProvince;
+        PopulateCityCombo(countryCode, selectedProvince ?? string.Empty, preferredCityId);
+    }
+
+    private void PopulateCityCombo(string countryCode, string province, string? preferredCityId)
+    {
+        IReadOnlyList<LocationInfo> cities = LocationCatalog.GetCities(countryCode, province);
+        var items = new List<CityChoice>(cities.Count);
         CityChoice? selected = null;
 
-        foreach (LocationInfo city in matches)
+        foreach (LocationInfo city in cities)
         {
             var choice = new CityChoice(city);
             items.Add(choice);
@@ -183,37 +263,43 @@ public partial class SettingsWindow : Window
             }
         }
 
-        CityListBox.ItemsSource = items;
-        if (selected is not null)
-        {
-            CityListBox.SelectedItem = selected;
-            CityListBox.ScrollIntoView(selected);
-        }
-        else
-        {
-            CityListBox.SelectedItem = null;
-        }
+        CityComboBox.ItemsSource = items;
+        CityComboBox.IsEnabled = items.Count > 0;
+        CityComboBox.SelectedItem = selected ?? (items.Count > 0 ? items[0] : null);
+    }
 
-        bool hasQuery = !string.IsNullOrWhiteSpace(query);
+    private void RefreshQuickSearchList(string query)
+    {
+        string trimmed = (query ?? string.Empty).Trim();
         ClearCitySearchButton.Visibility = string.IsNullOrEmpty(CitySearchTextBox.Text)
             ? Visibility.Collapsed
             : Visibility.Visible;
-        CityNoResultsText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateCitySearchStatus(items.Count, hasQuery);
-    }
 
-    private void UpdateCitySearchStatus(int count, bool isFiltered)
-    {
-        if (count == 0)
+        if (trimmed.Length == 0)
         {
-            CitySearchStatusText.Text = Strings.Get("SettingsCitySearchFilteredCount", _currentLanguage)
-                .Replace("{0}", "0");
+            CityQuickSearchResultsBorder.Visibility = Visibility.Collapsed;
+            CityListBox.ItemsSource = Array.Empty<CityChoice>();
+            CityNoResultsText.Visibility = Visibility.Collapsed;
             return;
         }
 
-        string template = Strings.Get(
-            isFiltered ? "SettingsCitySearchFilteredCount" : "SettingsCitySearchCount",
-            _currentLanguage);
+        IReadOnlyList<LocationInfo> matches = LocationCatalog.SearchAll(trimmed);
+        var items = new List<CityChoice>(matches.Count);
+        foreach (LocationInfo city in matches)
+        {
+            items.Add(new CityChoice(city));
+        }
+
+        CityListBox.ItemsSource = items;
+        CityListBox.SelectedItem = null;
+        CityQuickSearchResultsBorder.Visibility = Visibility.Visible;
+        CityNoResultsText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCitySearchStatus(items.Count);
+    }
+
+    private void UpdateCitySearchStatus(int count)
+    {
+        string template = Strings.Get("SettingsCitySearchFilteredCount", _currentLanguage);
         CitySearchStatusText.Text = string.Format(CultureInfo.CurrentCulture, template, count);
     }
 
@@ -371,30 +457,27 @@ public partial class SettingsWindow : Window
         _isPopulatingFields = true;
         try
         {
-            _selectedCityId = location.CityId;
-            _selectedProvince = location.Province;
-            _selectedCountryCode = string.IsNullOrWhiteSpace(location.CountryCode) ? "ID" : location.CountryCode;
-            _selectedIsIndonesia = location.IsIndonesia;
-            _isLocationConfirmed = true;
-
-            LocationNameTextBox.Text = location.Name;
-            LatitudeTextBox.Text = location.Latitude.ToString("F4", CultureInfo.InvariantCulture);
-            LongitudeTextBox.Text = location.Longitude.ToString("F4", CultureInfo.InvariantCulture);
-            UtcOffsetTextBox.Text = location.UtcOffsetMinutes.ToString(CultureInfo.InvariantCulture);
-
-            if (!string.IsNullOrWhiteSpace(location.CityId))
-            {
-                RefreshCityList(CitySearchTextBox.Text, location.CityId);
-            }
-            else
-            {
-                CityListBox.SelectedItem = null;
-            }
+            ApplyLocationFieldsOnly(location);
+            RebuildLocationCascades(_currentLanguage, _selectedCountryCode, _selectedProvince, _selectedCityId);
         }
         finally
         {
             _isPopulatingFields = false;
         }
+    }
+
+    private void ApplyLocationFieldsOnly(LocationInfo location)
+    {
+        _selectedCityId = location.CityId;
+        _selectedProvince = location.Province;
+        _selectedCountryCode = string.IsNullOrWhiteSpace(location.CountryCode) ? "ID" : location.CountryCode;
+        _selectedIsIndonesia = location.IsIndonesia;
+        _isLocationConfirmed = true;
+
+        LocationNameTextBox.Text = location.Name;
+        LatitudeTextBox.Text = location.Latitude.ToString("F4", CultureInfo.InvariantCulture);
+        LongitudeTextBox.Text = location.Longitude.ToString("F4", CultureInfo.InvariantCulture);
+        UtcOffsetTextBox.Text = location.UtcOffsetMinutes.ToString(CultureInfo.InvariantCulture);
     }
 
     private void ShowIpStatus(bool success, string message)
@@ -426,6 +509,94 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnCountrySelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isPopulatingFields || CountryComboBox.SelectedItem is not OptionItem<string> countryItem)
+        {
+            return;
+        }
+
+        _isPopulatingFields = true;
+        try
+        {
+            if (string.Equals(countryItem.Value, ManualCountrySentinel, StringComparison.Ordinal))
+            {
+                ProvinceComboBox.ItemsSource = Array.Empty<string>();
+                ProvinceComboBox.SelectedItem = null;
+                ProvinceComboBox.IsEnabled = false;
+                CityComboBox.ItemsSource = Array.Empty<CityChoice>();
+                CityComboBox.SelectedItem = null;
+                CityComboBox.IsEnabled = false;
+                _selectedCityId = null;
+                _selectedProvince = string.Empty;
+                _selectedIsIndonesia = false;
+                return;
+            }
+
+            string defaultProvince = string.Equals(countryItem.Value, "ID", StringComparison.OrdinalIgnoreCase)
+                ? "DKI Jakarta"
+                : string.Empty;
+            string defaultCityId = string.Equals(countryItem.Value, "ID", StringComparison.OrdinalIgnoreCase)
+                ? "1301"
+                : string.Empty;
+
+            PopulateProvinceAndCityCascades(countryItem.Value, defaultProvince, defaultCityId);
+            if (CityComboBox.SelectedItem is CityChoice chosen)
+            {
+                ApplyLocationFieldsOnly(chosen.City);
+            }
+            ValidationBanner.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void OnProvinceSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isPopulatingFields ||
+            CountryComboBox.SelectedItem is not OptionItem<string> countryItem ||
+            ProvinceComboBox.SelectedItem is not string province)
+        {
+            return;
+        }
+
+        _isPopulatingFields = true;
+        try
+        {
+            PopulateCityCombo(countryItem.Value, province, _selectedCityId);
+            if (CityComboBox.SelectedItem is CityChoice chosen)
+            {
+                ApplyLocationFieldsOnly(chosen.City);
+            }
+            ValidationBanner.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
+    private void OnCityComboSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isPopulatingFields || CityComboBox.SelectedItem is not CityChoice choice)
+        {
+            return;
+        }
+
+        _isPopulatingFields = true;
+        try
+        {
+            ApplyLocationFieldsOnly(choice.City);
+            ValidationBanner.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
+    }
+
     private void OnCitySearchTextChanged(object sender, TextChangedEventArgs e)
     {
         CitySearchPlaceholder.Visibility = string.IsNullOrEmpty(CitySearchTextBox.Text)
@@ -440,7 +611,7 @@ public partial class SettingsWindow : Window
         _isPopulatingFields = true;
         try
         {
-            RefreshCityList(CitySearchTextBox.Text, _selectedCityId);
+            RefreshQuickSearchList(CitySearchTextBox.Text);
         }
         finally
         {
@@ -454,15 +625,29 @@ public partial class SettingsWindow : Window
         CitySearchTextBox.Focus();
     }
 
-    private void OnCitySelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void OnQuickSearchSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isPopulatingFields || CityListBox.SelectedItem is not CityChoice choice)
         {
             return;
         }
 
-        ApplyDetectedOrSelectedLocation(choice.City);
-        ValidationBanner.Visibility = Visibility.Collapsed;
+        _isPopulatingFields = true;
+        try
+        {
+            ApplyLocationFieldsOnly(choice.City);
+            RebuildLocationCascades(_currentLanguage, _selectedCountryCode, _selectedProvince, _selectedCityId);
+            CitySearchTextBox.Text = string.Empty;
+            CitySearchPlaceholder.Visibility = Visibility.Visible;
+            ClearCitySearchButton.Visibility = Visibility.Collapsed;
+            CityQuickSearchResultsBorder.Visibility = Visibility.Collapsed;
+            CityListBox.ItemsSource = Array.Empty<CityChoice>();
+            ValidationBanner.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _isPopulatingFields = false;
+        }
     }
 
     private void OnManualLocationFieldChanged(object sender, TextChangedEventArgs e)
@@ -482,7 +667,24 @@ public partial class SettingsWindow : Window
         _isPopulatingFields = true;
         try
         {
-            CityListBox.SelectedItem = null;
+            if (CountryComboBox.ItemsSource is IEnumerable<OptionItem<string>> countries)
+            {
+                foreach (OptionItem<string> item in countries)
+                {
+                    if (string.Equals(item.Value, ManualCountrySentinel, StringComparison.Ordinal))
+                    {
+                        CountryComboBox.SelectedItem = item;
+                        break;
+                    }
+                }
+            }
+
+            ProvinceComboBox.ItemsSource = Array.Empty<string>();
+            ProvinceComboBox.SelectedItem = null;
+            ProvinceComboBox.IsEnabled = false;
+            CityComboBox.ItemsSource = Array.Empty<CityChoice>();
+            CityComboBox.SelectedItem = null;
+            CityComboBox.IsEnabled = false;
         }
         finally
         {
@@ -556,6 +758,13 @@ public partial class SettingsWindow : Window
         _isPopulatingFields = true;
         try
         {
+            string? activeCountry = CountryComboBox.SelectedItem is OptionItem<string> cItem ? cItem.Value : _selectedCountryCode;
+            string? activeProvince = ProvinceComboBox.SelectedItem as string;
+            RebuildLocationCascades(
+                _currentLanguage,
+                string.Equals(activeCountry, ManualCountrySentinel, StringComparison.Ordinal) ? null : activeCountry,
+                activeProvince,
+                _selectedCityId);
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, prePrayer);
             RebuildMethodOptions(_currentLanguage, method);
@@ -608,7 +817,10 @@ public partial class SettingsWindow : Window
     }
 
     private bool HasOpenComboBoxDropDown() =>
-        PrePrayerComboBox.IsDropDownOpen
+        CountryComboBox.IsDropDownOpen
+        || ProvinceComboBox.IsDropDownOpen
+        || CityComboBox.IsDropDownOpen
+        || PrePrayerComboBox.IsDropDownOpen
         || MethodComboBox.IsDropDownOpen
         || ManualOffsetComboBox.IsDropDownOpen
         || LanguageComboBox.IsDropDownOpen;
@@ -720,13 +932,18 @@ public partial class SettingsWindow : Window
         public CityChoice(LocationInfo city)
         {
             City = city;
-            DisplayName = string.IsNullOrWhiteSpace(city.Province)
-                ? city.Name
-                : $"{city.Name}, {city.Province}";
+            DisplayName = city.Name;
+            string countryPart = city.IsIndonesia
+                ? string.Empty
+                : $" ({LocationCatalog.GetCountryName(city.CountryCode, "id")})";
+            FullLabel = string.IsNullOrWhiteSpace(city.Province)
+                ? $"{city.Name}{countryPart}"
+                : $"{city.Name}, {city.Province}{countryPart}";
         }
 
         public LocationInfo City { get; }
         public string DisplayName { get; }
+        public string FullLabel { get; }
 
         public override string ToString() => DisplayName;
     }

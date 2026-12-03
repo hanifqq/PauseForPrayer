@@ -32,7 +32,7 @@ public static class StartupArgumentsHandler
                 if (i + 1 < args.Length)
                 {
                     string cityId = (args[i + 1] ?? string.Empty).Trim();
-                    LocationInfo? city = IndonesianCityCatalog.FindByCityId(cityId);
+                    LocationInfo? city = LocationCatalog.FindByKey(cityId);
                     if (city is not null)
                     {
                         AppSettings settings = settingsStore.Load();

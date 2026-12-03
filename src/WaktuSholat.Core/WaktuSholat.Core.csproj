@@ -13,5 +13,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\indonesian-cities.json" Condition="Exists('Data\indonesian-cities.json')" />
+    <EmbeddedResource Include="Data\world-cities.json" Condition="Exists('Data\world-cities.json')" />
   </ItemGroup>
 </Project>

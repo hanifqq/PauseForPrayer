@@ -426,11 +426,44 @@
                             </Grid>
                         </Border>
 
-                        <TextBlock x:Name="IndonesianCityLabel"
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock x:Name="CountryLabel"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <ComboBox x:Name="CountryComboBox"
+                                          DisplayMemberPath="Label"
+                                          SelectionChanged="OnCountrySelectionChanged" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="ProvinceLabel"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <ComboBox x:Name="ProvinceComboBox"
+                                          SelectionChanged="OnProvinceSelectionChanged" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="CityLabel"
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                    Margin="0,0,0,4" />
+                        <ComboBox x:Name="CityComboBox"
+                                  DisplayMemberPath="DisplayName"
+                                  Margin="0,0,0,10"
+                                  SelectionChanged="OnCityComboSelectionChanged" />
 
                         <Grid Margin="0,0,0,4">
                             <TextBox x:Name="CitySearchTextBox"
@@ -460,36 +493,39 @@
                             </Button>
                         </Grid>
 
-                        <TextBlock x:Name="CitySearchStatusText"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   Margin="2,0,0,6" />
-
-                        <Border Background="{DynamicResource InputBgBrush}"
+                        <Border x:Name="CityQuickSearchResultsBorder"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource InputBgBrush}"
                                 BorderBrush="{DynamicResource InputBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Padding="3"
-                                Margin="0,0,0,14">
-                            <Grid>
-                                <ListBox x:Name="CityListBox"
-                                         Height="148"
-                                         Background="Transparent"
-                                         BorderThickness="0"
-                                         DisplayMemberPath="DisplayName"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         SelectionChanged="OnCitySelectionChanged" />
-                                <TextBlock x:Name="CityNoResultsText"
-                                           Visibility="Collapsed"
-                                           Margin="12,16"
-                                           VerticalAlignment="Top"
-                                           HorizontalAlignment="Center"
-                                           TextAlignment="Center"
-                                           TextWrapping="Wrap"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextSecondaryBrush}" />
-                            </Grid>
+                                Margin="0,2,0,12">
+                            <StackPanel>
+                                <TextBlock x:Name="CitySearchStatusText"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="8,4,8,4" />
+                                <Grid>
+                                    <ListBox x:Name="CityListBox"
+                                             MaxHeight="132"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             DisplayMemberPath="FullLabel"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             SelectionChanged="OnQuickSearchSelectionChanged" />
+                                    <TextBlock x:Name="CityNoResultsText"
+                                               Visibility="Collapsed"
+                                               Margin="12,12"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </Grid>
+                            </StackPanel>
                         </Border>
 
                         <TextBlock x:Name="ManualCoordinatesLabel"
