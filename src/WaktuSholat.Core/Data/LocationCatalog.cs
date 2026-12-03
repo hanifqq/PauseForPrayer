@@ -191,12 +191,17 @@ public static class LocationCatalog
         string[] tokens = query.Trim().Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (LocationInfo city in source)
         {
+            string countryId = GetCountryName(city.CountryCode, "id");
+            string countryEn = GetCountryName(city.CountryCode, "en");
             bool allMatch = true;
             foreach (string token in tokens)
             {
                 bool matchesName = ContainsIgnoreCase(city.Name, token);
                 bool matchesProvince = ContainsIgnoreCase(city.Province, token);
-                if (!matchesName && !matchesProvince)
+                bool matchesCountry = ContainsIgnoreCase(countryId, token)
+                    || ContainsIgnoreCase(countryEn, token)
+                    || string.Equals(city.CountryCode, token, StringComparison.OrdinalIgnoreCase);
+                if (!matchesName && !matchesProvince && !matchesCountry)
                 {
                     allMatch = false;
                     break;

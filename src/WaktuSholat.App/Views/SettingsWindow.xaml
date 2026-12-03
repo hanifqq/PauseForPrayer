@@ -426,46 +426,7 @@
                             </Grid>
                         </Border>
 
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0">
-                                <TextBlock x:Name="CountryLabel"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                           Margin="0,0,0,4" />
-                                <ComboBox x:Name="CountryComboBox"
-                                          DisplayMemberPath="Label"
-                                          SelectionChanged="OnCountrySelectionChanged" />
-                            </StackPanel>
-
-                            <StackPanel Grid.Column="2">
-                                <TextBlock x:Name="ProvinceLabel"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                           Margin="0,0,0,4" />
-                                <ComboBox x:Name="ProvinceComboBox"
-                                          SelectionChanged="OnProvinceSelectionChanged" />
-                            </StackPanel>
-                        </Grid>
-
-                        <TextBlock x:Name="CityLabel"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   Margin="0,0,0,4" />
-                        <ComboBox x:Name="CityComboBox"
-                                  DisplayMemberPath="DisplayName"
-                                  Margin="0,0,0,10"
-                                  SelectionChanged="OnCityComboSelectionChanged" />
-
-                        <Grid Margin="0,0,0,4">
+                        <Grid Margin="0,0,0,6">
                             <TextBox x:Name="CitySearchTextBox"
                                      Padding="9,6,34,6"
                                      TextChanged="OnCitySearchTextChanged" />
@@ -500,7 +461,7 @@
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Padding="3"
-                                Margin="0,2,0,12">
+                                Margin="0,0,0,10">
                             <StackPanel>
                                 <TextBlock x:Name="CitySearchStatusText"
                                            FontSize="11.5"
@@ -527,6 +488,47 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
+
+                        <Grid Margin="0,4,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock x:Name="CountryLabel"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <ComboBox x:Name="CountryComboBox"
+                                          DisplayMemberPath="Label"
+                                          TextSearch.TextPath="Label"
+                                          SelectionChanged="OnCountrySelectionChanged" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="ProvinceLabel"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <ComboBox x:Name="ProvinceComboBox"
+                                          SelectionChanged="OnProvinceSelectionChanged" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="CityLabel"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,0,4" />
+                        <ComboBox x:Name="CityComboBox"
+                                  DisplayMemberPath="DisplayName"
+                                  TextSearch.TextPath="DisplayName"
+                                  Margin="0,0,0,12"
+                                  SelectionChanged="OnCityComboSelectionChanged" />
 
                         <TextBlock x:Name="ManualCoordinatesLabel"
                                    FontSize="12"

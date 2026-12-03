@@ -125,35 +125,56 @@ try {
         'US' = 'Amerika Serikat'
     }
 
+    $countryNamesEn = @{
+        'ID' = 'Indonesia'
+        'AE' = 'United Arab Emirates'
+        'AU' = 'Australia'
+        'BN' = 'Brunei Darussalam'
+        'DE' = 'Germany'
+        'EG' = 'Egypt'
+        'GB' = 'United Kingdom'
+        'JP' = 'Japan'
+        'KR' = 'South Korea'
+        'MY' = 'Malaysia'
+        'NL' = 'Netherlands'
+        'SA' = 'Saudi Arabia'
+        'SG' = 'Singapore'
+        'TR' = 'Turkey'
+        'US' = 'United States'
+    }
+
     $idCities = Get-Content -LiteralPath $idCitiesPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $worldCities = Get-Content -LiteralPath $worldCitiesPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $allRows = New-Object System.Collections.Generic.List[object]
 
     foreach ($c in $idCities) {
         $allRows.Add([pscustomobject]@{
-            CountryCode = 'ID'
-            CountryName = 'Indonesia'
-            Province    = $c.Province
-            CityKey     = $c.CityId
-            CityName    = $c.Name
+            CountryCode   = 'ID'
+            CountryNameId = 'Indonesia'
+            CountryNameEn = 'Indonesia'
+            Province      = $c.Province
+            CityKey       = $c.CityId
+            CityName      = $c.Name
         })
     }
     foreach ($c in $worldCities) {
         $cc = ([string]$c.CountryCode).Trim().ToUpperInvariant()
-        $cn = if ($countryNamesId.ContainsKey($cc)) { $countryNamesId[$cc] } else { $cc }
+        $cnId = if ($countryNamesId.ContainsKey($cc)) { $countryNamesId[$cc] } else { $cc }
+        $cnEn = if ($countryNamesEn.ContainsKey($cc)) { $countryNamesEn[$cc] } else { $cc }
         $prov = if ([string]::IsNullOrWhiteSpace($c.Province)) { $c.Name } else { $c.Province }
         $allRows.Add([pscustomobject]@{
-            CountryCode = $cc
-            CountryName = $cn
-            Province    = $prov
-            CityKey     = $c.CityId
-            CityName    = $c.Name
+            CountryCode   = $cc
+            CountryNameId = $cnId
+            CountryNameEn = $cnEn
+            Province      = $prov
+            CityKey       = $c.CityId
+            CityName      = $c.Name
         })
     }
 
-    $sortedRows = $allRows | Sort-Object CountryName, Province, CityName
+    $sortedRows = $allRows | Sort-Object CountryNameId, Province, CityName
     $locationLines = foreach ($row in $sortedRows) {
-        "{0}|{1}|{2}|{3}|{4}" -f $row.CountryCode, $row.CountryName, $row.Province, $row.CityKey, $row.CityName
+        "{0}|{1}|{2}|{3}|{4}|{5}" -f $row.CountryCode, $row.CountryNameId, $row.CountryNameEn, $row.Province, $row.CityKey, $row.CityName
     }
     [System.IO.File]::WriteAllLines($locationsTxtPath, [string[]]$locationLines, (New-Object System.Text.UTF8Encoding($false)))
 

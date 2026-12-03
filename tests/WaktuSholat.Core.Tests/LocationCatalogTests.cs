@@ -50,6 +50,18 @@ public class LocationCatalogTests
     }
 
     [Fact]
+    public void SearchAll_MatchesCountryNamesInIndonesianAndEnglish()
+    {
+        var byIndonesianName = LocationCatalog.SearchAll("Jepang");
+        Assert.NotEmpty(byIndonesianName);
+        Assert.All(byIndonesianName, c => Assert.Equal("JP", c.CountryCode));
+
+        var byEnglishName = LocationCatalog.SearchAll("Saudi Arabia");
+        Assert.NotEmpty(byEnglishName);
+        Assert.All(byEnglishName, c => Assert.Equal("SA", c.CountryCode));
+    }
+
+    [Fact]
     public void StartupArgumentsHandler_SupportsIndonesianAndInternationalCityKeys()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ws_intl_cli_" + Guid.NewGuid().ToString("N"));

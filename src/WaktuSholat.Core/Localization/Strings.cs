@@ -85,8 +85,8 @@ public static class Strings
         ["SettingsProvinceLabel"] = new("Provinsi / Wilayah", "Province / Region"),
         ["SettingsCityLabel"] = new("Kabupaten / Kota", "City / Regency"),
         ["SettingsCountryManualOption"] = new("Lainnya (Koordinat Manual)", "Other (Manual Coordinates)"),
-        ["SettingsQuickSearchPlaceholder"] = new("Cari cepat nama kota atau provinsi...", "Quick search city or province..."),
-        ["SettingsSearchCityPlaceholder"] = new("Cari nama kota atau provinsi...", "Search city or province..."),
+        ["SettingsQuickSearchPlaceholder"] = new("Cari negara, provinsi, atau kota...", "Search country, province, or city..."),
+        ["SettingsSearchCityPlaceholder"] = new("Cari negara, provinsi, atau kota...", "Search country, province, or city..."),
         ["SettingsCitySearchCount"] = new("{0} kota tersedia", "{0} cities available"),
         ["SettingsCitySearchFilteredCount"] = new("Menampilkan {0} kota yang cocok", "Showing {0} matching cities"),
         ["SettingsCitySearchNoResults"] = new(

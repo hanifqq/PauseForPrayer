@@ -5,6 +5,11 @@
     <RootNamespace>WaktuSholat.App</RootNamespace>
     <TargetFramework>net48</TargetFramework>
     <Version>1.1.0</Version>
+    <Product>Waktu Salat Desktop</Product>
+    <Authors>Rifqi Hanif Sulthani</Authors>
+    <Company>Rifqi Hanif Sulthani</Company>
+    <Copyright>Copyright 2026 Rifqi Hanif Sulthani</Copyright>
+    <Description>Aplikasi jadwal salat ringan untuk desktop Windows</Description>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
