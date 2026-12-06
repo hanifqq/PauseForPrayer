@@ -209,7 +209,10 @@ public partial class PopupWindow : Window
 
         UpdateAudioControls();
 
-        HijriDateInfo hijri = _todaySchedule.HijriDate ?? HijriDateFormatter.FromGregorian(_todaySchedule.Date);
+        HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            _todaySchedule.Date,
+            _todaySchedule.HijriDate,
+            _settings.HijriOffsetDays);
         string masehiText = HijriDateFormatter.FormatMasehi(_todaySchedule.Date, lang);
         string hijriText = HijriDateFormatter.Format(hijri, lang);
         DatesTextBlock.Text = $"{masehiText} | {hijriText}";
@@ -220,7 +223,7 @@ public partial class PopupWindow : Window
             _settings.Method,
             lang);
 
-        UpdateCountdownAndRows(DateTime.Now);
+        UpdateCountdownAndRows(DateTime.Now, hijri);
     }
 
     private void UpdateAudioControls()
@@ -246,7 +249,7 @@ public partial class PopupWindow : Window
         StopAudioButton.Visibility = _isAudioPlaying ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateCountdownAndRows(DateTime now)
+    private void UpdateCountdownAndRows(DateTime now, HijriDateInfo? effectiveHijri = null)
     {
         if (_todaySchedule is null || _tomorrowSchedule is null)
         {
@@ -254,7 +257,12 @@ public partial class PopupWindow : Window
         }
 
         string lang = _settings.Language;
-        CountdownSnapshot snapshot = CountdownStateMachine.Evaluate(now, _todaySchedule, _tomorrowSchedule);
+        HijriDateInfo hijri = effectiveHijri ?? SpecialDayResolver.ResolveEffectiveHijriDate(
+            _todaySchedule.Date,
+            _todaySchedule.HijriDate,
+            _settings.HijriOffsetDays);
+        bool hasEidPrayer = SpecialDayResolver.ResolveEidPrayer(hijri) != EidPrayerType.None;
+        CountdownSnapshot snapshot = CountdownStateMachine.Evaluate(now, _todaySchedule, _tomorrowSchedule, hasEidPrayer);
         TimeSpan remaining = snapshot.Remaining < TimeSpan.Zero ? TimeSpan.Zero : snapshot.Remaining;
 
         string countdownClock = string.Format(
@@ -265,12 +273,15 @@ public partial class PopupWindow : Window
             remaining.Seconds);
 
         const string timeToken = "{TIME_TOKEN}";
+        string targetLabel = snapshot.IsTomorrowTarget
+            ? SpecialDayResolver.ResolvePrayerLabel(PrayerName.Subuh, snapshot.TargetDateTime.Date, null, _settings, lang)
+            : SpecialDayResolver.ResolvePrayerLabel(snapshot.TargetPrayer, _todaySchedule.Date, hijri, _settings, lang);
         string pattern = snapshot.IsTomorrowTarget
             ? string.Format(CultureInfo.InvariantCulture, Strings.Get("PopupTomorrowSubuhCountdown", lang), timeToken)
             : string.Format(
                 CultureInfo.InvariantCulture,
                 Strings.Get("PopupCountdownFormat", lang),
-                Strings.PrayerLabel(snapshot.TargetPrayer, lang),
+                targetLabel,
                 timeToken);
 
         int tokenIndex = pattern.IndexOf(timeToken, StringComparison.Ordinal);
@@ -287,7 +298,7 @@ public partial class PopupWindow : Window
         foreach (PrayerRowItem row in _prayerRows)
         {
             TimeSpan time = _todaySchedule.GetTime(row.Prayer);
-            row.Label = Strings.PrayerLabel(row.Prayer, lang);
+            row.Label = SpecialDayResolver.ResolvePrayerLabel(row.Prayer, _todaySchedule.Date, hijri, _settings, lang);
             row.TimeText = string.Format(CultureInfo.InvariantCulture, "{0:D2}:{1:D2}", time.Hours, time.Minutes);
             bool isCurrent = snapshot.CurrentPrayer.HasValue && row.Prayer == snapshot.CurrentPrayer.Value;
             row.IsHighlighted = isCurrent;

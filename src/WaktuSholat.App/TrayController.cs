@@ -250,6 +250,7 @@ public sealed class TrayController : IDisposable
             CheckAndDownloadUpdateAsync,
             PromptAndInstallReadyUpdate,
             () => ReadyUpdateVersion,
+            PreviewNotification,
             OnSettingsSaved);
 
         window.Closed += (_, _) => _settingsWindow = null;
@@ -642,6 +643,14 @@ public sealed class TrayController : IDisposable
             return;
         }
 
+        string lang = _settings.Language;
+        HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            _todaySchedule.Date,
+            _todaySchedule.HijriDate,
+            _settings.HijriOffsetDays);
+        bool startAsIdle = UserIdleDetector.IsUserIdle();
+        string idleHint = Strings.Get("ToastIdleWaitingHint", lang);
+
         PrayerAlertEvent? endingAlert = null;
         PrayerAlertEvent? preAlert = null;
         foreach (PrayerAlertEvent candidate in alerts)
@@ -658,15 +667,16 @@ public sealed class TrayController : IDisposable
 
         if (endingAlert is not null && preAlert is not null)
         {
+            bool forceSilent = endingAlert.ForceSilent && preAlert.ForceSilent;
             _audioPlayer.PlayForAlert(
-                _settings.SilentMode,
-                endingAlert.ForceSilent && preAlert.ForceSilent,
+                _settings,
+                forceSilent,
                 AlertType.EndingSoon,
-                _settings.CustomAudioPath);
+                endingAlert.Prayer,
+                _todaySchedule.Date);
 
-            string lang = _settings.Language;
-            string endingLabel = Strings.PrayerLabel(endingAlert.Prayer, lang);
-            string nextLabel = Strings.PrayerLabel(preAlert.Prayer, lang);
+            string endingLabel = SpecialDayResolver.ResolvePrayerLabel(endingAlert.Prayer, _todaySchedule.Date, hijri, _settings, lang);
+            string nextLabel = SpecialDayResolver.ResolvePrayerLabel(preAlert.Prayer, _todaySchedule.Date, hijri, _settings, lang);
             DateTime endTime = endingAlert.ScheduledAt.AddMinutes(_settings.EndingSoonMinutes);
             string endTimeText = string.Format(CultureInfo.InvariantCulture, "{0:HH:mm}", endTime);
 
@@ -682,16 +692,20 @@ public sealed class TrayController : IDisposable
                 nextLabel,
                 endTimeText);
 
+            bool showStop = !_settings.SilentMode && !forceSilent;
             ToastNotificationWindow.ShowToast(
                 title,
                 body,
                 Strings.Get("ToastStopAudio", lang),
                 Strings.Get("CommonClose", lang),
-                showStopAudio: false,
+                showStop,
                 _themeService.IsLightTheme,
                 ShowPopup,
                 () => _audioPlayer.Stop(),
-                _settings.NotificationDurationSeconds);
+                _settings.NotificationDurationSeconds,
+                startAsIdle,
+                isSimulatedIdle: false,
+                idleHint);
 
             foreach (PrayerAlertEvent remaining in alerts)
             {
@@ -712,74 +726,48 @@ public sealed class TrayController : IDisposable
 
     private void HandlePrayerAlert(PrayerAlertEvent alert)
     {
-        _audioPlayer.PlayForAlert(
-            _settings.SilentMode,
+        AudioPlaybackPlan plan = AudioPathResolver.ResolvePlan(
+            _settings,
             alert.ForceSilent,
             alert.AlertType,
-            _settings.CustomAudioPath);
+            alert.Prayer,
+            _todaySchedule.Date,
+            File.Exists);
+
+        _audioPlayer.PlayForAlert(
+            _settings,
+            alert.ForceSilent,
+            alert.AlertType,
+            alert.Prayer,
+            _todaySchedule.Date);
 
         string lang = _settings.Language;
-        string prayerLabel = Strings.PrayerLabel(alert.Prayer, lang);
+        HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            _todaySchedule.Date,
+            _todaySchedule.HijriDate,
+            _settings.HijriOffsetDays);
+        string prayerLabel = SpecialDayResolver.ResolvePrayerLabel(
+            alert.Prayer,
+            _todaySchedule.Date,
+            hijri,
+            _settings,
+            lang);
 
-        string title;
-        string body;
-        if (alert.AlertType == AlertType.PrePrayer)
-        {
-            DateTime targetTime = alert.ScheduledAt.AddMinutes(_settings.PrePrayerMinutes);
-            string targetTimeText = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0:HH:mm}",
-                targetTime);
-            title = string.Format(
-                CultureInfo.InvariantCulture,
-                Strings.Get("ToastPrePrayerTitle", lang),
-                prayerLabel);
-            body = string.Format(
-                CultureInfo.InvariantCulture,
-                Strings.Get("ToastPrePrayerBody", lang),
-                _settings.PrePrayerMinutes,
-                prayerLabel,
-                targetTimeText);
-        }
-        else if (alert.AlertType == AlertType.EndingSoon)
-        {
-            DateTime endTime = alert.ScheduledAt.AddMinutes(_settings.EndingSoonMinutes);
-            string endTimeText = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0:HH:mm}",
-                endTime);
-            title = string.Format(
-                CultureInfo.InvariantCulture,
-                Strings.Get("ToastEndingSoonTitle", lang),
-                prayerLabel);
-            body = string.Format(
-                CultureInfo.InvariantCulture,
-                Strings.Get("ToastEndingSoonBody", lang),
-                _settings.EndingSoonMinutes,
-                prayerLabel,
-                endTimeText);
-        }
-        else
-        {
-            string prayerTime = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0:HH:mm}",
-                alert.ScheduledAt);
-            title = string.Format(
-                CultureInfo.InvariantCulture,
-                Strings.Get("ToastExactTimeTitle", lang),
-                prayerLabel);
-            body = string.Format(
-                CultureInfo.InvariantCulture,
-                Strings.Get("ToastExactTimeBody", lang),
-                prayerLabel,
-                prayerTime,
-                _settings.Location.Name);
-        }
+        int preMinutes = alert.Prayer == PrayerName.Dzuhur && SpecialDayResolver.IsFridayPrayer(_todaySchedule.Date, _settings)
+            ? AppSettings.NormalizeFridayPrePrayerMinutes(_settings.FridayPrePrayerMinutes)
+            : _settings.PrePrayerMinutes;
 
-        bool showStopAudio = !_settings.SilentMode
-            && !alert.ForceSilent
-            && alert.AlertType == AlertType.ExactTime;
+        (string title, string body) = BuildAlertCopy(
+            alert.AlertType,
+            prayerLabel,
+            alert.ScheduledAt,
+            preMinutes,
+            _settings.EndingSoonMinutes,
+            _settings.Location.Name,
+            lang);
+
+        bool showStopAudio = plan.Target != AudioPlaybackTarget.None
+            && (alert.AlertType == AlertType.ExactTime || plan.Target == AudioPlaybackTarget.CustomFile);
 
         ToastNotificationWindow.ShowToast(
             title,
@@ -790,7 +778,117 @@ public sealed class TrayController : IDisposable
             _themeService.IsLightTheme,
             ShowPopup,
             () => _audioPlayer.Stop(),
-            _settings.NotificationDurationSeconds);
+            _settings.NotificationDurationSeconds,
+            UserIdleDetector.IsUserIdle(),
+            isSimulatedIdle: false,
+            Strings.Get("ToastIdleWaitingHint", lang));
+    }
+
+    public void PreviewNotification(AppSettings draftSettings, AlertType phase, bool simulateIdle)
+    {
+        if (_disposed || draftSettings is null)
+        {
+            return;
+        }
+
+        DateTime todayDate = DateTime.Today;
+        PrayerName samplePrayer = SpecialDayResolver.IsFridayPrayer(todayDate, draftSettings)
+            ? PrayerName.Dzuhur
+            : PrayerName.Ashar;
+
+        HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            todayDate,
+            _todaySchedule.HijriDate,
+            draftSettings.HijriOffsetDays);
+        string prayerLabel = SpecialDayResolver.ResolvePrayerLabel(
+            samplePrayer,
+            todayDate,
+            hijri,
+            draftSettings,
+            draftSettings.Language);
+
+        int preMinutes = samplePrayer == PrayerName.Dzuhur && SpecialDayResolver.IsFridayPrayer(todayDate, draftSettings)
+            ? Math.Max(1, AppSettings.NormalizeFridayPrePrayerMinutes(draftSettings.FridayPrePrayerMinutes))
+            : Math.Max(1, draftSettings.PrePrayerMinutes);
+        int endingMinutes = Math.Max(1, draftSettings.EndingSoonMinutes);
+
+        DateTime baseTime = todayDate.Add(_todaySchedule.GetTime(samplePrayer));
+        DateTime scheduledAt = phase switch
+        {
+            AlertType.PrePrayer => baseTime.AddMinutes(-preMinutes),
+            AlertType.EndingSoon => todayDate.Add(
+                samplePrayer == PrayerName.Dzuhur ? _todaySchedule.Ashar : _todaySchedule.Maghrib).AddMinutes(-endingMinutes),
+            _ => baseTime
+        };
+
+        AudioPlaybackPlan plan = AudioPathResolver.ResolvePlan(
+            draftSettings,
+            forceSilent: false,
+            phase,
+            samplePrayer,
+            todayDate,
+            File.Exists);
+
+        _audioPlayer.PlayForAlert(draftSettings, forceSilent: false, phase, samplePrayer, todayDate);
+
+        (string title, string body) = BuildAlertCopy(
+            phase,
+            prayerLabel,
+            scheduledAt,
+            preMinutes,
+            endingMinutes,
+            draftSettings.Location.Name,
+            draftSettings.Language);
+
+        bool startAsIdle = simulateIdle || UserIdleDetector.IsUserIdle();
+        bool showStopAudio = plan.Target != AudioPlaybackTarget.None;
+
+        ToastNotificationWindow.ShowToast(
+            title,
+            body,
+            Strings.Get("ToastStopAudio", draftSettings.Language),
+            Strings.Get("CommonClose", draftSettings.Language),
+            showStopAudio,
+            _themeService.IsLightTheme,
+            ShowPopup,
+            () => _audioPlayer.Stop(),
+            draftSettings.NotificationDurationSeconds,
+            startAsIdle,
+            isSimulatedIdle: simulateIdle,
+            Strings.Get("ToastIdleWaitingHint", draftSettings.Language));
+    }
+
+    private static (string Title, string Body) BuildAlertCopy(
+        AlertType alertType,
+        string prayerLabel,
+        DateTime scheduledAt,
+        int preMinutes,
+        int endingMinutes,
+        string locationName,
+        string lang)
+    {
+        if (alertType == AlertType.PrePrayer)
+        {
+            DateTime targetTime = scheduledAt.AddMinutes(preMinutes);
+            string targetTimeText = string.Format(CultureInfo.InvariantCulture, "{0:HH:mm}", targetTime);
+            return (
+                string.Format(CultureInfo.InvariantCulture, Strings.Get("ToastPrePrayerTitle", lang), prayerLabel),
+                string.Format(CultureInfo.InvariantCulture, Strings.Get("ToastPrePrayerBody", lang), preMinutes, prayerLabel, targetTimeText));
+        }
+
+        if (alertType == AlertType.EndingSoon)
+        {
+            DateTime endTime = scheduledAt.AddMinutes(endingMinutes);
+            string endTimeText = string.Format(CultureInfo.InvariantCulture, "{0:HH:mm}", endTime);
+            return (
+                string.Format(CultureInfo.InvariantCulture, Strings.Get("ToastEndingSoonTitle", lang), prayerLabel),
+                string.Format(CultureInfo.InvariantCulture, Strings.Get("ToastEndingSoonBody", lang), endingMinutes, prayerLabel, endTimeText));
+        }
+
+        string prayerTime = string.Format(CultureInfo.InvariantCulture, "{0:HH:mm}", scheduledAt);
+        return (
+            string.Format(CultureInfo.InvariantCulture, Strings.Get("ToastExactTimeTitle", lang), prayerLabel),
+            string.Format(CultureInfo.InvariantCulture, Strings.Get("ToastExactTimeBody", lang), prayerLabel, prayerTime, locationName));
     }
 
     private void ToggleSilentMode()
@@ -906,7 +1004,12 @@ public sealed class TrayController : IDisposable
         AppSettings settings)
     {
         string lang = settings.Language;
-        CountdownSnapshot snapshot = CountdownStateMachine.Evaluate(now, today, tomorrow);
+        HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            today.Date,
+            today.HijriDate,
+            settings.HijriOffsetDays);
+        bool hasEid = SpecialDayResolver.ResolveEidPrayer(hijri) != EidPrayerType.None;
+        CountdownSnapshot snapshot = CountdownStateMachine.Evaluate(now, today, tomorrow, hasEid);
         TimeSpan remaining = snapshot.Remaining < TimeSpan.Zero ? TimeSpan.Zero : snapshot.Remaining;
 
         string remText = string.Format(
@@ -920,6 +1023,13 @@ public sealed class TrayController : IDisposable
             "{0:HH:mm}",
             snapshot.TargetDateTime);
 
+        string targetLabel = SpecialDayResolver.ResolvePrayerLabel(
+            snapshot.TargetPrayer,
+            today.Date,
+            hijri,
+            settings,
+            lang);
+
         string core = snapshot.IsTomorrowTarget
             ? string.Format(
                 CultureInfo.InvariantCulture,
@@ -929,7 +1039,7 @@ public sealed class TrayController : IDisposable
             : string.Format(
                 CultureInfo.InvariantCulture,
                 Strings.Get("TooltipCountdown", lang),
-                Strings.PrayerLabel(snapshot.TargetPrayer, lang),
+                targetLabel,
                 remText,
                 targetTimeText);
 

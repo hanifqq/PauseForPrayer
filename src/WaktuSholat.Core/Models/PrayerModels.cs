@@ -32,6 +32,13 @@ public enum AlertType
     EndingSoon
 }
 
+public enum EidPrayerType
+{
+    None,
+    Idulfitri,
+    Iduladha
+}
+
 public enum ScheduleSource
 {
     KemenagApi,
@@ -180,6 +187,30 @@ public sealed class LocationInfo
 }
 
 [DataContract]
+public sealed class AudioSlotSettings
+{
+    [DataMember]
+    public string? FilePath { get; set; }
+
+    [DataMember]
+    public int VolumePercent { get; set; } = 100;
+
+    [OnDeserializing]
+    private void OnDeserializing(StreamingContext context)
+    {
+        VolumePercent = 100;
+    }
+
+    public AudioSlotSettings Clone() => new()
+    {
+        FilePath = FilePath,
+        VolumePercent = ClampVolume(VolumePercent)
+    };
+
+    public static int ClampVolume(int volume) => volume < 0 ? 0 : (volume > 100 ? 100 : volume);
+}
+
+[DataContract]
 public sealed class AppSettings
 {
     [DataMember]
@@ -192,10 +223,31 @@ public sealed class AppSettings
     public string? CustomAudioPath { get; set; }
 
     [DataMember]
+    public AudioSlotSettings PrePrayerAudio { get; set; } = new() { VolumePercent = 80 };
+
+    [DataMember]
+    public AudioSlotSettings ExactTimeAudio { get; set; } = new() { VolumePercent = 100 };
+
+    [DataMember]
+    public AudioSlotSettings EndingSoonAudio { get; set; } = new() { VolumePercent = 80 };
+
+    [DataMember]
     public int PrePrayerMinutes { get; set; } = 10;
 
     [DataMember]
     public int EndingSoonMinutes { get; set; } = 15;
+
+    [DataMember]
+    public bool FridayModeEnabled { get; set; } = true;
+
+    [DataMember]
+    public int FridayPrePrayerMinutes { get; set; } = 30;
+
+    [DataMember]
+    public string? FridayAudioPath { get; set; }
+
+    [DataMember]
+    public int HijriOffsetDays { get; set; } = 0;
 
     [DataMember]
     public int NotificationDurationSeconds { get; set; } = 15;
@@ -224,8 +276,16 @@ public sealed class AppSettings
         // DataContractJsonSerializer skips field initializers; preserve office-safe defaults for omitted keys.
         Location = LocationInfo.JakartaDefault();
         SilentMode = true;
+        CustomAudioPath = null;
+        PrePrayerAudio = new AudioSlotSettings { VolumePercent = 80 };
+        ExactTimeAudio = new AudioSlotSettings { VolumePercent = 100 };
+        EndingSoonAudio = new AudioSlotSettings { VolumePercent = 80 };
         PrePrayerMinutes = 10;
         EndingSoonMinutes = 15;
+        FridayModeEnabled = true;
+        FridayPrePrayerMinutes = 30;
+        FridayAudioPath = null;
+        HijriOffsetDays = 0;
         NotificationDurationSeconds = 15;
         Method = CalculationMethod.KemenagRI;
         ManualOffsetMinutes = 0;
@@ -251,6 +311,15 @@ public sealed class AppSettings
         0 or 5 or 10 or 15 or 20 or 30 => minutes,
         _ => 15
     };
+
+    public static int NormalizeFridayPrePrayerMinutes(int minutes) => minutes switch
+    {
+        0 or 10 or 15 or 20 or 30 or 45 or 60 => minutes,
+        _ => 30
+    };
+
+    public static int ClampHijriOffset(int days) =>
+        days < -2 ? -2 : (days > 2 ? 2 : days);
 
     public static int NormalizeNotificationDurationSeconds(int seconds) => seconds switch
     {

@@ -31,7 +31,7 @@ public sealed class CountdownSnapshot
 
 public static class CountdownStateMachine
 {
-    // Subuh -> Syuruq marks the end of Subuh time, then skips Dhuha straight to Dzuhur.
+    // Subuh -> Syuruq marks the end of Subuh time, then skips Dhuha straight to Dzuhur unless Eid is active.
     private static readonly PrayerName[] CountdownOrder =
     {
         PrayerName.Subuh,
@@ -42,7 +42,25 @@ public static class CountdownStateMachine
         PrayerName.Isya
     };
 
-    public static CountdownSnapshot Evaluate(DateTime now, DailyPrayerSchedule today, DailyPrayerSchedule tomorrow)
+    private static readonly PrayerName[] CountdownOrderWithDhuha =
+    {
+        PrayerName.Subuh,
+        PrayerName.Syuruq,
+        PrayerName.Dhuha,
+        PrayerName.Dzuhur,
+        PrayerName.Ashar,
+        PrayerName.Maghrib,
+        PrayerName.Isya
+    };
+
+    public static CountdownSnapshot Evaluate(DateTime now, DailyPrayerSchedule today, DailyPrayerSchedule tomorrow) =>
+        Evaluate(now, today, tomorrow, includeDhuhaAsCountdownTarget: false);
+
+    public static CountdownSnapshot Evaluate(
+        DateTime now,
+        DailyPrayerSchedule today,
+        DailyPrayerSchedule tomorrow,
+        bool includeDhuhaAsCountdownTarget)
     {
         if (today is null)
         {
@@ -56,8 +74,9 @@ public static class CountdownStateMachine
 
         DateTime todayDate = today.Date.Date;
         PrayerName? currentPrayer = DetermineCurrentPrayer(now, today);
+        PrayerName[] order = includeDhuhaAsCountdownTarget ? CountdownOrderWithDhuha : CountdownOrder;
 
-        foreach (PrayerName prayer in CountdownOrder)
+        foreach (PrayerName prayer in order)
         {
             DateTime targetDt = todayDate.Add(today.GetTime(prayer));
             if (targetDt > now)

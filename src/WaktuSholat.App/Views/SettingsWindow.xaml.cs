@@ -26,6 +26,7 @@ public partial class SettingsWindow : Window
 
     private static readonly int[] PrePrayerOptions = { 0, 5, 10, 15, 30 };
     private static readonly int[] EndingSoonOptions = { 0, 5, 10, 15, 20, 30 };
+    private static readonly int[] FridayPrePrayerOptions = { 0, 10, 15, 20, 30, 45, 60 };
     private static readonly int[] NotificationDurationOptions = { 5, 10, 15, 30, 60, 0 };
     private static readonly CalculationMethod[] MethodOptions =
     {
@@ -36,6 +37,7 @@ public partial class SettingsWindow : Window
         CalculationMethod.ISNA
     };
 
+    private readonly AppSettings _initialSettings;
     private readonly SettingsStore _settingsStore;
     private readonly AudioPlayerService _audioPlayer;
     private readonly IpLocationClient _ipLocationClient;
@@ -43,6 +45,7 @@ public partial class SettingsWindow : Window
     private readonly Func<string?, CancellationToken, Task<UpdateCheckResult>> _checkUpdateAsync;
     private readonly Action _installReadyUpdate;
     private readonly Func<string?> _getReadyUpdateVersion;
+    private readonly Action<AppSettings, AlertType, bool> _previewNotification;
     private readonly Action<AppSettings> _onSaved;
     private readonly CancellationTokenSource _windowCts = new();
 
@@ -52,7 +55,10 @@ public partial class SettingsWindow : Window
     private string _selectedCountryCode = "ID";
     private bool _selectedIsIndonesia = true;
     private bool _isLocationConfirmed;
-    private string? _customAudioPath;
+    private string? _prePrayerAudioPath;
+    private string? _exactTimeAudioPath;
+    private string? _endingSoonAudioPath;
+    private string? _fridayAudioPath;
     private bool _isDetectingIp;
     private bool _isRefreshingSchedule;
     private bool _isCheckingUpdate;
@@ -67,15 +73,12 @@ public partial class SettingsWindow : Window
         Func<string?, CancellationToken, Task<UpdateCheckResult>> checkUpdateAsync,
         Action installReadyUpdate,
         Func<string?> getReadyUpdateVersion,
+        Action<AppSettings, AlertType, bool> previewNotification,
         Action<AppSettings> onSaved)
     {
         InitializeComponent();
 
-        if (currentSettings is null)
-        {
-            throw new ArgumentNullException(nameof(currentSettings));
-        }
-
+        _initialSettings = currentSettings ?? throw new ArgumentNullException(nameof(currentSettings));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _audioPlayer = audioPlayer ?? throw new ArgumentNullException(nameof(audioPlayer));
         _ipLocationClient = ipLocationClient ?? throw new ArgumentNullException(nameof(ipLocationClient));
@@ -83,10 +86,16 @@ public partial class SettingsWindow : Window
         _checkUpdateAsync = checkUpdateAsync ?? throw new ArgumentNullException(nameof(checkUpdateAsync));
         _installReadyUpdate = installReadyUpdate ?? throw new ArgumentNullException(nameof(installReadyUpdate));
         _getReadyUpdateVersion = getReadyUpdateVersion ?? throw new ArgumentNullException(nameof(getReadyUpdateVersion));
+        _previewNotification = previewNotification ?? throw new ArgumentNullException(nameof(previewNotification));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         _currentLanguage = NormalizeLanguage(currentSettings.Language);
-        _customAudioPath = currentSettings.CustomAudioPath;
+        _prePrayerAudioPath = currentSettings.PrePrayerAudio?.FilePath;
+        _exactTimeAudioPath = !string.IsNullOrWhiteSpace(currentSettings.ExactTimeAudio?.FilePath)
+            ? currentSettings.ExactTimeAudio!.FilePath
+            : currentSettings.CustomAudioPath;
+        _endingSoonAudioPath = currentSettings.EndingSoonAudio?.FilePath;
+        _fridayAudioPath = currentSettings.FridayAudioPath;
 
         PopulateInitialValues(currentSettings);
         ApplyLocalization(_currentLanguage);
@@ -117,17 +126,27 @@ public partial class SettingsWindow : Window
             RebuildLocationCascades(_currentLanguage, _selectedCountryCode, _selectedProvince, _selectedCityId);
 
             SilentModeCheckBox.IsChecked = settings.SilentMode;
+            FridayModeCheckBox.IsChecked = settings.FridayModeEnabled;
+            FridayPrePrayerComboBox.IsEnabled = settings.FridayModeEnabled;
             AutoStartCheckBox.IsChecked = settings.AutoStart;
             AutoUpdateCheckBox.IsChecked = settings.AutoUpdateEnabled;
             UpdateFeedTextBox.Text = settings.UpdateFeedUrl ?? string.Empty;
+
+            PrePrayerVolumeSlider.Value = AudioSlotSettings.ClampVolume(settings.PrePrayerAudio?.VolumePercent ?? 80);
+            ExactTimeVolumeSlider.Value = AudioSlotSettings.ClampVolume(settings.ExactTimeAudio?.VolumePercent ?? 100);
+            EndingSoonVolumeSlider.Value = AudioSlotSettings.ClampVolume(settings.EndingSoonAudio?.VolumePercent ?? 80);
+            UpdateVolumeValueTexts();
 
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes));
             RebuildEndingSoonOptions(_currentLanguage, AppSettings.NormalizeEndingSoonMinutes(settings.EndingSoonMinutes));
             RebuildNotificationDurationOptions(_currentLanguage, AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds));
+            RebuildFridayPrePrayerOptions(_currentLanguage, AppSettings.NormalizeFridayPrePrayerMinutes(settings.FridayPrePrayerMinutes));
             RebuildMethodOptions(_currentLanguage, settings.Method);
             RebuildManualOffsetOptions(AppSettings.ClampManualOffset(settings.ManualOffsetMinutes));
-            UpdateCustomAudioDisplay();
+            RebuildHijriOffsetOptions(AppSettings.ClampHijriOffset(settings.HijriOffsetDays));
+            RebuildTestPhaseOptions(_currentLanguage, AlertType.ExactTime);
+            UpdateAllAudioDisplays();
         }
         finally
         {
@@ -138,6 +157,11 @@ public partial class SettingsWindow : Window
     private void ApplyLocalization(string lang)
     {
         Title = Strings.Get("SettingsTitle", lang);
+        LocationTab.Header = Strings.Get("SettingsTabLocation", lang);
+        ScheduleTab.Header = Strings.Get("SettingsTabSchedule", lang);
+        AudioTab.Header = Strings.Get("SettingsTabAudio", lang);
+        GeneralTab.Header = Strings.Get("SettingsTabGeneral", lang);
+
         LocationSectionHeader.Text = Strings.Get("SettingsLocationSection", lang);
         DetectIpButtonText.Text = Strings.Get(_isDetectingIp ? "SettingsDetectingIp" : "SettingsDetectIpButton", lang);
         CountryLabel.Text = Strings.Get("SettingsCountryLabel", lang);
@@ -153,23 +177,57 @@ public partial class SettingsWindow : Window
         LongitudeLabel.Text = Strings.Get("SettingsLongitudeLabel", lang);
         UtcOffsetLabel.Text = Strings.Get("SettingsUtcOffsetLabel", lang);
 
-        AudioSectionHeader.Text = Strings.Get("SettingsAudioSection", lang);
+        AudioSectionHeader.Text = Strings.Get("SettingsTabAudio", lang);
         SilentModeCheckBox.Content = Strings.Get("SettingsSilentModeLabel", lang);
-        CustomAudioLabel.Text = Strings.Get("SettingsCustomAudioLabel", lang);
-        BrowseAudioButtonText.Text = Strings.Get("SettingsBrowseAudioButton", lang);
-        TestAudioButtonText.Text = Strings.Get("SettingsTestAudioButton", lang);
         StopAudioButtonText.Text = Strings.Get("PopupStopAudio", lang);
-        ClearAudioButtonText.Text = Strings.Get("SettingsClearAudioButton", lang);
         PrePrayerLabel.Text = Strings.Get("SettingsPrePrayerLabel", lang);
         EndingSoonLabel.Text = Strings.Get("SettingsEndingSoonLabel", lang);
         NotificationDurationLabel.Text = Strings.Get("SettingsNotificationDurationLabel", lang);
 
+        AudioSlotsSectionHeader.Text = Strings.Get("SettingsAudioSlotsSection", lang);
+        PrePrayerAudioLabel.Text = Strings.Get("SettingsPrePrayerAudioLabel", lang);
+        ExactTimeAudioLabel.Text = Strings.Get("SettingsExactTimeAudioLabel", lang);
+        EndingSoonAudioLabel.Text = Strings.Get("SettingsEndingSoonAudioLabel", lang);
+        FridayAudioLabel.Text = Strings.Get("SettingsFridayAudioLabel", lang);
+
+        string volLabel = Strings.Get("SettingsVolumeLabel", lang);
+        PrePrayerVolumeLabel.Text = volLabel;
+        ExactTimeVolumeLabel.Text = volLabel;
+        EndingSoonVolumeLabel.Text = volLabel;
+
+        string browseLabel = Strings.Get("SettingsBrowseAudioButton", lang);
+        string testLabel = Strings.Get("SettingsTestAudioButton", lang);
+        string clearLabel = Strings.Get("SettingsClearAudioButton", lang);
+        BrowsePrePrayerAudioButtonText.Text = browseLabel;
+        BrowseExactTimeAudioButtonText.Text = browseLabel;
+        BrowseEndingSoonAudioButtonText.Text = browseLabel;
+        BrowseFridayAudioButtonText.Text = browseLabel;
+        TestPrePrayerAudioButtonText.Text = testLabel;
+        TestExactTimeAudioButtonText.Text = testLabel;
+        TestEndingSoonAudioButtonText.Text = testLabel;
+        TestFridayAudioButtonText.Text = testLabel;
+        ClearPrePrayerAudioButtonText.Text = clearLabel;
+        ClearExactTimeAudioButtonText.Text = clearLabel;
+        ClearEndingSoonAudioButtonText.Text = clearLabel;
+        ClearFridayAudioButtonText.Text = clearLabel;
+
+        TestNotificationSectionHeader.Text = Strings.Get("SettingsTestNotificationSection", lang);
+        TestNotificationPhaseLabel.Text = Strings.Get("SettingsTestNotificationPhaseLabel", lang);
+        SimulateIdleCheckBox.Content = Strings.Get("SettingsSimulateIdleLabel", lang);
+        TestNotificationButtonText.Text = Strings.Get("SettingsTestNotificationButton", lang);
+
         ScheduleSectionHeader.Text = Strings.Get("SettingsScheduleSection", lang);
         MethodLabel.Text = Strings.Get("SettingsMethodLabel", lang);
         ManualOffsetLabel.Text = Strings.Get("SettingsManualOffsetLabel", lang);
+        HijriOffsetLabel.Text = Strings.Get("SettingsHijriOffsetLabel", lang);
         RefreshScheduleButtonText.Text = Strings.Get(
             _isRefreshingSchedule ? "SettingsRefreshingSchedule" : "SettingsRefreshScheduleButton",
             lang);
+
+        SpecialDaysSectionHeader.Text = Strings.Get("SettingsSpecialDaysSection", lang);
+        FridayModeCheckBox.Content = Strings.Get("SettingsFridayModeLabel", lang);
+        FridayPrePrayerLabel.Text = Strings.Get("SettingsFridayPrePrayerLabel", lang);
+        EidNoteTextBlock.Text = Strings.Get("SettingsEidNote", lang);
 
         GeneralSectionHeader.Text = Strings.Get("SettingsGeneralSection", lang);
         LanguageLabel.Text = Strings.Get("SettingsLanguageLabel", lang);
@@ -208,16 +266,27 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(LatitudeTextBox, LatitudeLabel.Text);
         AutomationProperties.SetName(LongitudeTextBox, LongitudeLabel.Text);
         AutomationProperties.SetName(UtcOffsetTextBox, UtcOffsetLabel.Text);
-        AutomationProperties.SetName(CustomAudioTextBox, CustomAudioLabel.Text);
+
         AutomationProperties.SetName(PrePrayerComboBox, PrePrayerLabel.Text);
         AutomationProperties.SetName(EndingSoonComboBox, EndingSoonLabel.Text);
         AutomationProperties.SetName(NotificationDurationComboBox, NotificationDurationLabel.Text);
+        AutomationProperties.SetName(PrePrayerAudioTextBox, PrePrayerAudioLabel.Text);
+        AutomationProperties.SetName(ExactTimeAudioTextBox, ExactTimeAudioLabel.Text);
+        AutomationProperties.SetName(EndingSoonAudioTextBox, EndingSoonAudioLabel.Text);
+        AutomationProperties.SetName(FridayAudioTextBox, FridayAudioLabel.Text);
+        AutomationProperties.SetName(PrePrayerVolumeSlider, $"{PrePrayerAudioLabel.Text} {volLabel}");
+        AutomationProperties.SetName(ExactTimeVolumeSlider, $"{ExactTimeAudioLabel.Text} {volLabel}");
+        AutomationProperties.SetName(EndingSoonVolumeSlider, $"{EndingSoonAudioLabel.Text} {volLabel}");
+        AutomationProperties.SetName(TestNotificationPhaseComboBox, TestNotificationPhaseLabel.Text);
+
         AutomationProperties.SetName(MethodComboBox, MethodLabel.Text);
         AutomationProperties.SetName(ManualOffsetComboBox, ManualOffsetLabel.Text);
+        AutomationProperties.SetName(HijriOffsetComboBox, HijriOffsetLabel.Text);
+        AutomationProperties.SetName(FridayPrePrayerComboBox, FridayPrePrayerLabel.Text);
         AutomationProperties.SetName(LanguageComboBox, LanguageLabel.Text);
         AutomationProperties.SetName(UpdateFeedTextBox, UpdateFeedLabel.Text);
 
-        UpdateCustomAudioDisplay();
+        UpdateAllAudioDisplays();
     }
 
     private void RebuildLocationCascades(string lang, string? preferredCountryCode, string? preferredProvince, string? preferredCityId)
@@ -473,20 +542,107 @@ public partial class SettingsWindow : Window
             : items[0];
     }
 
-    private void UpdateCustomAudioDisplay()
+    private void RebuildFridayPrePrayerOptions(string lang, int selectedMinutes)
     {
-        if (string.IsNullOrWhiteSpace(_customAudioPath))
+        var items = new List<OptionItem<int>>(FridayPrePrayerOptions.Length);
+        OptionItem<int>? selected = null;
+        string offLabel = Strings.Get("CommonOff", lang);
+        string minuteSuffix = Strings.Get("CommonMinuteSuffix", lang);
+
+        foreach (int mins in FridayPrePrayerOptions)
         {
-            CustomAudioTextBox.Text = Strings.Get("SettingsCustomAudioDefault", _currentLanguage);
-            CustomAudioTextBox.ToolTip = null;
-            ClearAudioButton.IsEnabled = false;
+            string label = mins == 0 ? offLabel : $"{mins} {minuteSuffix}";
+            var item = new OptionItem<int>(mins, label);
+            items.Add(item);
+            if (mins == selectedMinutes)
+            {
+                selected = item;
+            }
+        }
+
+        FridayPrePrayerComboBox.ItemsSource = items;
+        FridayPrePrayerComboBox.SelectedItem = selected ?? items[4];
+    }
+
+    private void RebuildHijriOffsetOptions(int selectedOffset)
+    {
+        var items = new List<OptionItem<int>>(5);
+        OptionItem<int>? selected = null;
+        string daySuffix = Strings.Get("CommonDaySuffix", _currentLanguage);
+
+        for (int offset = -2; offset <= 2; offset++)
+        {
+            string prefix = offset > 0 ? "+" : string.Empty;
+            string label = $"{prefix}{offset} {daySuffix}";
+            var item = new OptionItem<int>(offset, label);
+            items.Add(item);
+            if (offset == selectedOffset)
+            {
+                selected = item;
+            }
+        }
+
+        HijriOffsetComboBox.ItemsSource = items;
+        HijriOffsetComboBox.SelectedItem = selected ?? items[2];
+    }
+
+    private void RebuildTestPhaseOptions(string lang, AlertType selectedPhase)
+    {
+        var items = new List<OptionItem<AlertType>>(3)
+        {
+            new(AlertType.PrePrayer, Strings.Get("SettingsPhasePrePrayer", lang)),
+            new(AlertType.ExactTime, Strings.Get("SettingsPhaseExactTime", lang)),
+            new(AlertType.EndingSoon, Strings.Get("SettingsPhaseEndingSoon", lang))
+        };
+
+        OptionItem<AlertType>? selected = null;
+        foreach (OptionItem<AlertType> item in items)
+        {
+            if (item.Value == selectedPhase)
+            {
+                selected = item;
+                break;
+            }
+        }
+
+        TestNotificationPhaseComboBox.ItemsSource = items;
+        TestNotificationPhaseComboBox.SelectedItem = selected ?? items[1];
+    }
+
+    private void UpdateAllAudioDisplays()
+    {
+        string builtInDefault = Strings.Get("SettingsCustomAudioDefault", _currentLanguage);
+        UpdateAudioDisplay(_prePrayerAudioPath, PrePrayerAudioTextBox, ClearPrePrayerAudioButton, builtInDefault);
+        UpdateAudioDisplay(_exactTimeAudioPath, ExactTimeAudioTextBox, ClearExactTimeAudioButton, builtInDefault);
+        UpdateAudioDisplay(_endingSoonAudioPath, EndingSoonAudioTextBox, ClearEndingSoonAudioButton, builtInDefault);
+        UpdateAudioDisplay(
+            _fridayAudioPath,
+            FridayAudioTextBox,
+            ClearFridayAudioButton,
+            Strings.Get("SettingsFridayAudioDefault", _currentLanguage));
+    }
+
+    private static void UpdateAudioDisplay(string? path, TextBox textBox, Button clearButton, string defaultLabel)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            textBox.Text = defaultLabel;
+            textBox.ToolTip = null;
+            clearButton.IsEnabled = false;
         }
         else
         {
-            CustomAudioTextBox.Text = Path.GetFileName(_customAudioPath);
-            CustomAudioTextBox.ToolTip = _customAudioPath;
-            ClearAudioButton.IsEnabled = true;
+            textBox.Text = Path.GetFileName(path);
+            textBox.ToolTip = path;
+            clearButton.IsEnabled = true;
         }
+    }
+
+    private void UpdateVolumeValueTexts()
+    {
+        PrePrayerVolumeValueText.Text = $"{(int)Math.Round(PrePrayerVolumeSlider.Value)}%";
+        ExactTimeVolumeValueText.Text = $"{(int)Math.Round(ExactTimeVolumeSlider.Value)}%";
+        EndingSoonVolumeValueText.Text = $"{(int)Math.Round(EndingSoonVolumeSlider.Value)}%";
     }
 
     private void UpdateStopAudioButton()
@@ -785,46 +941,157 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnBrowseAudioClick(object sender, RoutedEventArgs e)
+    private string? BrowseAudioFile(string title, string? currentPath)
     {
         var dialog = new OpenFileDialog
         {
-            Title = Strings.Get("SettingsCustomAudioLabel", _currentLanguage),
+            Title = title,
             Filter = Strings.Get("SettingsAudioFilter", _currentLanguage),
             CheckFileExists = true,
             Multiselect = false
         };
 
-        if (!string.IsNullOrWhiteSpace(_customAudioPath))
+        if (!string.IsNullOrWhiteSpace(currentPath))
         {
-            string? initialDir = Path.GetDirectoryName(_customAudioPath);
+            string? initialDir = Path.GetDirectoryName(currentPath);
             if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
             {
                 dialog.InitialDirectory = initialDir;
             }
         }
 
-        if (dialog.ShowDialog(this) == true)
+        return dialog.ShowDialog(this) == true ? dialog.FileName : currentPath;
+    }
+
+    private void OnBrowsePrePrayerAudioClick(object sender, RoutedEventArgs e)
+    {
+        _prePrayerAudioPath = BrowseAudioFile(Strings.Get("SettingsPrePrayerAudioLabel", _currentLanguage), _prePrayerAudioPath);
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnTestPrePrayerAudioClick(object sender, RoutedEventArgs e) =>
+        _audioPlayer.PlayPreview(_prePrayerAudioPath, (int)Math.Round(PrePrayerVolumeSlider.Value));
+
+    private void OnClearPrePrayerAudioClick(object sender, RoutedEventArgs e)
+    {
+        _prePrayerAudioPath = null;
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnBrowseExactTimeAudioClick(object sender, RoutedEventArgs e)
+    {
+        _exactTimeAudioPath = BrowseAudioFile(Strings.Get("SettingsExactTimeAudioLabel", _currentLanguage), _exactTimeAudioPath);
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnTestExactTimeAudioClick(object sender, RoutedEventArgs e) =>
+        _audioPlayer.PlayPreview(_exactTimeAudioPath, (int)Math.Round(ExactTimeVolumeSlider.Value));
+
+    private void OnClearExactTimeAudioClick(object sender, RoutedEventArgs e)
+    {
+        _exactTimeAudioPath = null;
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnBrowseEndingSoonAudioClick(object sender, RoutedEventArgs e)
+    {
+        _endingSoonAudioPath = BrowseAudioFile(Strings.Get("SettingsEndingSoonAudioLabel", _currentLanguage), _endingSoonAudioPath);
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnTestEndingSoonAudioClick(object sender, RoutedEventArgs e) =>
+        _audioPlayer.PlayPreview(_endingSoonAudioPath, (int)Math.Round(EndingSoonVolumeSlider.Value));
+
+    private void OnClearEndingSoonAudioClick(object sender, RoutedEventArgs e)
+    {
+        _endingSoonAudioPath = null;
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnBrowseFridayAudioClick(object sender, RoutedEventArgs e)
+    {
+        _fridayAudioPath = BrowseAudioFile(Strings.Get("SettingsFridayAudioLabel", _currentLanguage), _fridayAudioPath);
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnTestFridayAudioClick(object sender, RoutedEventArgs e)
+    {
+        string? effectivePath = !string.IsNullOrWhiteSpace(_fridayAudioPath) ? _fridayAudioPath : _exactTimeAudioPath;
+        _audioPlayer.PlayPreview(effectivePath, (int)Math.Round(ExactTimeVolumeSlider.Value));
+    }
+
+    private void OnClearFridayAudioClick(object sender, RoutedEventArgs e)
+    {
+        _fridayAudioPath = null;
+        UpdateAllAudioDisplays();
+    }
+
+    private void OnVolumeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PrePrayerVolumeValueText is not null &&
+            ExactTimeVolumeValueText is not null &&
+            EndingSoonVolumeValueText is not null)
         {
-            _customAudioPath = dialog.FileName;
-            UpdateCustomAudioDisplay();
+            UpdateVolumeValueTexts();
         }
     }
 
-    private void OnTestAudioClick(object sender, RoutedEventArgs e)
+    private void OnFridayModeChanged(object sender, RoutedEventArgs e)
     {
-        _audioPlayer.PlayPreview(_customAudioPath);
+        if (!_isPopulatingFields && FridayPrePrayerComboBox is not null)
+        {
+            FridayPrePrayerComboBox.IsEnabled = FridayModeCheckBox.IsChecked == true;
+        }
     }
+
+    private void OnTestNotificationClick(object sender, RoutedEventArgs e)
+    {
+        AlertType phase = TestNotificationPhaseComboBox.SelectedItem is OptionItem<AlertType> phaseItem
+            ? phaseItem.Value
+            : AlertType.ExactTime;
+
+        AppSettings draft = TryBuildValidatedSettings(out AppSettings? built) && built is not null
+            ? built
+            : BuildDraftNotificationSettings();
+
+        _previewNotification(draft, phase, SimulateIdleCheckBox.IsChecked == true);
+    }
+
+    private AppSettings BuildDraftNotificationSettings() => new()
+    {
+        Location = _initialSettings.Location,
+        SilentMode = SilentModeCheckBox.IsChecked == true,
+        CustomAudioPath = string.IsNullOrWhiteSpace(_exactTimeAudioPath) ? null : _exactTimeAudioPath,
+        PrePrayerAudio = new AudioSlotSettings
+        {
+            FilePath = string.IsNullOrWhiteSpace(_prePrayerAudioPath) ? null : _prePrayerAudioPath,
+            VolumePercent = AudioSlotSettings.ClampVolume((int)Math.Round(PrePrayerVolumeSlider.Value))
+        },
+        ExactTimeAudio = new AudioSlotSettings
+        {
+            FilePath = string.IsNullOrWhiteSpace(_exactTimeAudioPath) ? null : _exactTimeAudioPath,
+            VolumePercent = AudioSlotSettings.ClampVolume((int)Math.Round(ExactTimeVolumeSlider.Value))
+        },
+        EndingSoonAudio = new AudioSlotSettings
+        {
+            FilePath = string.IsNullOrWhiteSpace(_endingSoonAudioPath) ? null : _endingSoonAudioPath,
+            VolumePercent = AudioSlotSettings.ClampVolume((int)Math.Round(EndingSoonVolumeSlider.Value))
+        },
+        PrePrayerMinutes = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10,
+        EndingSoonMinutes = EndingSoonComboBox.SelectedItem is OptionItem<int> endItem ? endItem.Value : 15,
+        FridayModeEnabled = FridayModeCheckBox.IsChecked == true,
+        FridayPrePrayerMinutes = FridayPrePrayerComboBox.SelectedItem is OptionItem<int> friItem ? friItem.Value : 30,
+        FridayAudioPath = string.IsNullOrWhiteSpace(_fridayAudioPath) ? null : _fridayAudioPath,
+        HijriOffsetDays = HijriOffsetComboBox.SelectedItem is OptionItem<int> hijriItem ? hijriItem.Value : 0,
+        NotificationDurationSeconds = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15,
+        Method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem ? methodItem.Value : CalculationMethod.KemenagRI,
+        ManualOffsetMinutes = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0,
+        Language = _currentLanguage
+    };
 
     private void OnStopAudioClick(object sender, RoutedEventArgs e)
     {
         _audioPlayer.Stop();
-    }
-
-    private void OnClearAudioClick(object sender, RoutedEventArgs e)
-    {
-        _customAudioPath = null;
-        UpdateCustomAudioDisplay();
     }
 
     private async void OnRefreshScheduleClick(object sender, RoutedEventArgs e)
@@ -1094,11 +1361,16 @@ public partial class SettingsWindow : Window
 
         int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
         int endingSoon = EndingSoonComboBox.SelectedItem is OptionItem<int> endItem ? endItem.Value : 15;
+        int fridayPre = FridayPrePrayerComboBox.SelectedItem is OptionItem<int> friItem ? friItem.Value : 30;
         int notificationDuration = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15;
         CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
             ? methodItem.Value
             : CalculationMethod.KemenagRI;
         int manualOffset = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0;
+        int hijriOffset = HijriOffsetComboBox.SelectedItem is OptionItem<int> hijriItem ? hijriItem.Value : 0;
+        AlertType testPhase = TestNotificationPhaseComboBox.SelectedItem is OptionItem<AlertType> phaseItem
+            ? phaseItem.Value
+            : AlertType.ExactTime;
 
         _isPopulatingFields = true;
         try
@@ -1113,9 +1385,12 @@ public partial class SettingsWindow : Window
             RebuildLanguageOptions(_currentLanguage);
             RebuildPrePrayerOptions(_currentLanguage, prePrayer);
             RebuildEndingSoonOptions(_currentLanguage, endingSoon);
+            RebuildFridayPrePrayerOptions(_currentLanguage, fridayPre);
             RebuildNotificationDurationOptions(_currentLanguage, notificationDuration);
             RebuildMethodOptions(_currentLanguage, method);
             RebuildManualOffsetOptions(manualOffset);
+            RebuildHijriOffsetOptions(hijriOffset);
+            RebuildTestPhaseOptions(_currentLanguage, testPhase);
             ApplyLocalization(_currentLanguage);
         }
         finally
@@ -1169,9 +1444,12 @@ public partial class SettingsWindow : Window
         || CityComboBox.IsDropDownOpen
         || PrePrayerComboBox.IsDropDownOpen
         || EndingSoonComboBox.IsDropDownOpen
+        || FridayPrePrayerComboBox.IsDropDownOpen
         || NotificationDurationComboBox.IsDropDownOpen
         || MethodComboBox.IsDropDownOpen
         || ManualOffsetComboBox.IsDropDownOpen
+        || HijriOffsetComboBox.IsDropDownOpen
+        || TestNotificationPhaseComboBox.IsDropDownOpen
         || LanguageComboBox.IsDropDownOpen;
 
     private bool TryBuildValidatedSettings(out AppSettings? settings)
@@ -1211,12 +1489,15 @@ public partial class SettingsWindow : Window
 
         int prePrayer = PrePrayerComboBox.SelectedItem is OptionItem<int> preItem ? preItem.Value : 10;
         int endingSoon = EndingSoonComboBox.SelectedItem is OptionItem<int> endItem ? endItem.Value : 15;
+        int fridayPre = FridayPrePrayerComboBox.SelectedItem is OptionItem<int> friItem ? friItem.Value : 30;
         int notificationDuration = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15;
         CalculationMethod method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem
             ? methodItem.Value
             : CalculationMethod.KemenagRI;
         int manualOffset = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0;
+        int hijriOffset = HijriOffsetComboBox.SelectedItem is OptionItem<int> hijriItem ? hijriItem.Value : 0;
 
+        string? normalizedExact = string.IsNullOrWhiteSpace(_exactTimeAudioPath) ? null : _exactTimeAudioPath!.Trim();
         settings = new AppSettings
         {
             Location = new LocationInfo
@@ -1232,9 +1513,28 @@ public partial class SettingsWindow : Window
                 IsLocationConfirmed = _isLocationConfirmed
             },
             SilentMode = SilentModeCheckBox.IsChecked == true,
-            CustomAudioPath = string.IsNullOrWhiteSpace(_customAudioPath) ? null : _customAudioPath,
+            CustomAudioPath = normalizedExact,
+            PrePrayerAudio = new AudioSlotSettings
+            {
+                FilePath = string.IsNullOrWhiteSpace(_prePrayerAudioPath) ? null : _prePrayerAudioPath!.Trim(),
+                VolumePercent = AudioSlotSettings.ClampVolume((int)Math.Round(PrePrayerVolumeSlider.Value))
+            },
+            ExactTimeAudio = new AudioSlotSettings
+            {
+                FilePath = normalizedExact,
+                VolumePercent = AudioSlotSettings.ClampVolume((int)Math.Round(ExactTimeVolumeSlider.Value))
+            },
+            EndingSoonAudio = new AudioSlotSettings
+            {
+                FilePath = string.IsNullOrWhiteSpace(_endingSoonAudioPath) ? null : _endingSoonAudioPath!.Trim(),
+                VolumePercent = AudioSlotSettings.ClampVolume((int)Math.Round(EndingSoonVolumeSlider.Value))
+            },
             PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(prePrayer),
             EndingSoonMinutes = AppSettings.NormalizeEndingSoonMinutes(endingSoon),
+            FridayModeEnabled = FridayModeCheckBox.IsChecked == true,
+            FridayPrePrayerMinutes = AppSettings.NormalizeFridayPrePrayerMinutes(fridayPre),
+            FridayAudioPath = string.IsNullOrWhiteSpace(_fridayAudioPath) ? null : _fridayAudioPath!.Trim(),
+            HijriOffsetDays = AppSettings.ClampHijriOffset(hijriOffset),
             NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(notificationDuration),
             Method = method,
             ManualOffsetMinutes = AppSettings.ClampManualOffset(manualOffset),

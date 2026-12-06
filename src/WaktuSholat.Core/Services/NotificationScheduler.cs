@@ -72,6 +72,12 @@ public sealed class NotificationScheduler
 
         DateTime scheduleDate = today.Date.Date;
         TimeSpan graceWindow = isWakeFromSleep ? WakeGraceWindow : NormalGraceWindow;
+        bool isFriday = SpecialDayResolver.IsFridayPrayer(scheduleDate, settings);
+        HijriDateInfo effectiveHijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            scheduleDate,
+            today.HijriDate,
+            settings.HijriOffsetDays);
+        EidPrayerType eidPrayer = SpecialDayResolver.ResolveEidPrayer(effectiveHijri);
         var events = new List<PrayerAlertEvent>();
 
         lock (_sync)
@@ -81,10 +87,13 @@ public sealed class NotificationScheduler
             foreach (PrayerName prayer in ObligatoryPrayers)
             {
                 DateTime exactAt = scheduleDate.Add(today.GetTime(prayer));
+                int preMinutes = prayer == PrayerName.Dzuhur && isFriday
+                    ? AppSettings.NormalizeFridayPrePrayerMinutes(settings.FridayPrePrayerMinutes)
+                    : settings.PrePrayerMinutes;
 
-                if (settings.PrePrayerMinutes > 0)
+                if (preMinutes > 0)
                 {
-                    DateTime preAt = exactAt - TimeSpan.FromMinutes(settings.PrePrayerMinutes);
+                    DateTime preAt = exactAt - TimeSpan.FromMinutes(preMinutes);
                     TryProcessCandidate(
                         now,
                         scheduleDate,
@@ -102,6 +111,34 @@ public sealed class NotificationScheduler
                     prayer,
                     AlertType.ExactTime,
                     exactAt,
+                    graceWindow,
+                    isWakeFromSleep,
+                    events);
+            }
+
+            if (eidPrayer != EidPrayerType.None)
+            {
+                DateTime eidExactAt = scheduleDate.Add(today.Dhuha);
+                if (settings.PrePrayerMinutes > 0)
+                {
+                    DateTime eidPreAt = eidExactAt - TimeSpan.FromMinutes(settings.PrePrayerMinutes);
+                    TryProcessCandidate(
+                        now,
+                        scheduleDate,
+                        PrayerName.Dhuha,
+                        AlertType.PrePrayer,
+                        eidPreAt,
+                        graceWindow,
+                        isWakeFromSleep,
+                        events);
+                }
+
+                TryProcessCandidate(
+                    now,
+                    scheduleDate,
+                    PrayerName.Dhuha,
+                    AlertType.ExactTime,
+                    eidExactAt,
                     graceWindow,
                     isWakeFromSleep,
                     events);

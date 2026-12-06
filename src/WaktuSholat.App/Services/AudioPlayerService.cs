@@ -74,28 +74,67 @@ public sealed class AudioPlayerService : IDisposable
             case AudioPlaybackTarget.None:
                 return;
             case AudioPlaybackTarget.CustomFile:
-                DispatchPlay(customAudioPath!, isCustom: true);
+                DispatchPlay(customAudioPath!, isCustom: true, volumePercent: 100);
                 break;
             case AudioPlaybackTarget.BuiltInChime:
-                DispatchPlayBuiltInChime();
+                DispatchPlayBuiltInChime(volumePercent: 100);
                 break;
         }
     }
 
-    public void PlayPreview(string? customAudioPath)
+    public void PlayForAlert(
+        AppSettings settings,
+        bool forceSilent,
+        AlertType alertType,
+        PrayerName prayer,
+        DateTime scheduleDate)
+    {
+        if (_disposed || settings is null)
+        {
+            return;
+        }
+
+        AudioPlaybackPlan plan = AudioPathResolver.ResolvePlan(
+            settings,
+            forceSilent,
+            alertType,
+            prayer,
+            scheduleDate,
+            File.Exists);
+
+        switch (plan.Target)
+        {
+            case AudioPlaybackTarget.None:
+                return;
+            case AudioPlaybackTarget.CustomFile:
+                DispatchPlay(plan.FilePath!, isCustom: true, plan.VolumePercent);
+                break;
+            case AudioPlaybackTarget.BuiltInChime:
+                DispatchPlayBuiltInChime(plan.VolumePercent);
+                break;
+        }
+    }
+
+    public void PlayPreview(string? customAudioPath, int volumePercent = 100)
     {
         if (_disposed)
         {
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(customAudioPath) && File.Exists(customAudioPath))
+        int clampedVolume = AudioSlotSettings.ClampVolume(volumePercent);
+        if (clampedVolume <= 0)
         {
-            DispatchPlay(customAudioPath!, isCustom: true);
             return;
         }
 
-        DispatchPlayBuiltInChime();
+        if (!string.IsNullOrWhiteSpace(customAudioPath) && File.Exists(customAudioPath))
+        {
+            DispatchPlay(customAudioPath!, isCustom: true, clampedVolume);
+            return;
+        }
+
+        DispatchPlayBuiltInChime(clampedVolume);
     }
 
     public void Stop()
@@ -123,7 +162,7 @@ public sealed class AudioPlayerService : IDisposable
         });
     }
 
-    private void DispatchPlayBuiltInChime()
+    private void DispatchPlayBuiltInChime(int volumePercent)
     {
         string? chimePath = EnsureEmbeddedChimeExtracted();
         if (string.IsNullOrEmpty(chimePath))
@@ -132,18 +171,25 @@ public sealed class AudioPlayerService : IDisposable
             return;
         }
 
-        DispatchPlay(chimePath!, isCustom: false);
+        DispatchPlay(chimePath!, isCustom: false, volumePercent);
     }
 
-    private void DispatchPlay(string filePath, bool isCustom)
+    private void DispatchPlay(string filePath, bool isCustom, int volumePercent)
     {
-        RunOnDispatcher(() => PlayInternal(filePath, isCustom));
+        RunOnDispatcher(() => PlayInternal(filePath, isCustom, volumePercent));
     }
 
-    private void PlayInternal(string filePath, bool isCustom)
+    private void PlayInternal(string filePath, bool isCustom, int volumePercent)
     {
         if (_disposed)
         {
+            return;
+        }
+
+        int clampedVolume = AudioSlotSettings.ClampVolume(volumePercent);
+        if (clampedVolume <= 0)
+        {
+            StopInternal(notify: true);
             return;
         }
 
@@ -155,7 +201,11 @@ public sealed class AudioPlayerService : IDisposable
             bool isWav = safePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase);
 
             uint openErr = SendMci($"open \"{safePath}\" type mpegvideo alias {MciAlias}");
-            if (openErr != 0 && isWav)
+            if (openErr == 0)
+            {
+                _ = SendMci($"setaudio {MciAlias} volume to {clampedVolume * 10}");
+            }
+            else if (isWav)
             {
                 CloseMci();
                 openErr = SendMci($"open \"{safePath}\" type waveaudio alias {MciAlias}");
@@ -202,7 +252,7 @@ public sealed class AudioPlayerService : IDisposable
             string? fallbackPath = EnsureEmbeddedChimeExtracted();
             if (!string.IsNullOrEmpty(fallbackPath))
             {
-                PlayInternal(fallbackPath!, isCustom: false);
+                PlayInternal(fallbackPath!, isCustom: false, clampedVolume);
                 return;
             }
         }

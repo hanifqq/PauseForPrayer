@@ -61,14 +61,45 @@ public sealed class SettingsStore
             settings.Method = CalculationMethod.KemenagRI;
         }
 
+        settings.PrePrayerAudio = NormalizeSlot(settings.PrePrayerAudio, defaultVolume: 80);
+        settings.ExactTimeAudio = NormalizeSlot(settings.ExactTimeAudio, defaultVolume: 100);
+        settings.EndingSoonAudio = NormalizeSlot(settings.EndingSoonAudio, defaultVolume: 80);
+
+        if (string.IsNullOrWhiteSpace(settings.ExactTimeAudio.FilePath) &&
+            !string.IsNullOrWhiteSpace(settings.CustomAudioPath))
+        {
+            settings.ExactTimeAudio.FilePath = settings.CustomAudioPath!.Trim();
+        }
+
+        settings.CustomAudioPath = settings.ExactTimeAudio.FilePath;
+        settings.FridayAudioPath = string.IsNullOrWhiteSpace(settings.FridayAudioPath)
+            ? null
+            : settings.FridayAudioPath!.Trim();
+
         settings.PrePrayerMinutes = AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes);
         settings.EndingSoonMinutes = AppSettings.NormalizeEndingSoonMinutes(settings.EndingSoonMinutes);
+        settings.FridayPrePrayerMinutes = AppSettings.NormalizeFridayPrePrayerMinutes(settings.FridayPrePrayerMinutes);
+        settings.HijriOffsetDays = AppSettings.ClampHijriOffset(settings.HijriOffsetDays);
         settings.NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds);
         settings.ManualOffsetMinutes = AppSettings.ClampManualOffset(settings.ManualOffsetMinutes);
         settings.UpdateFeedUrl = string.IsNullOrWhiteSpace(settings.UpdateFeedUrl)
             ? null
             : settings.UpdateFeedUrl!.Trim();
         return settings;
+    }
+
+    private static AudioSlotSettings NormalizeSlot(AudioSlotSettings? slot, int defaultVolume)
+    {
+        if (slot is null)
+        {
+            return new AudioSlotSettings { VolumePercent = defaultVolume };
+        }
+
+        return new AudioSlotSettings
+        {
+            FilePath = string.IsNullOrWhiteSpace(slot.FilePath) ? null : slot.FilePath!.Trim(),
+            VolumePercent = AudioSlotSettings.ClampVolume(slot.VolumePercent)
+        };
     }
 
     private static AppSettings Clone(AppSettings source)
@@ -90,8 +121,15 @@ public sealed class SettingsStore
             },
             SilentMode = source.SilentMode,
             CustomAudioPath = source.CustomAudioPath,
+            PrePrayerAudio = (source.PrePrayerAudio ?? new AudioSlotSettings { VolumePercent = 80 }).Clone(),
+            ExactTimeAudio = (source.ExactTimeAudio ?? new AudioSlotSettings { VolumePercent = 100 }).Clone(),
+            EndingSoonAudio = (source.EndingSoonAudio ?? new AudioSlotSettings { VolumePercent = 80 }).Clone(),
             PrePrayerMinutes = source.PrePrayerMinutes,
             EndingSoonMinutes = source.EndingSoonMinutes,
+            FridayModeEnabled = source.FridayModeEnabled,
+            FridayPrePrayerMinutes = source.FridayPrePrayerMinutes,
+            FridayAudioPath = source.FridayAudioPath,
+            HijriOffsetDays = source.HijriOffsetDays,
             NotificationDurationSeconds = source.NotificationDurationSeconds,
             Method = source.Method,
             ManualOffsetMinutes = source.ManualOffsetMinutes,

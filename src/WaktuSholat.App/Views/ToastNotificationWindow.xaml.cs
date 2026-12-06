@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using WaktuSholat.App.Services;
 using AutomationProperties = System.Windows.Automation.AutomationProperties;
 
 namespace WaktuSholat.App.Views;
@@ -22,7 +23,11 @@ public partial class ToastNotificationWindow : Window
     private readonly Action _onClickPopup;
     private readonly Action _onStopAudio;
     private readonly DispatcherTimer _autoCloseTimer;
+    private readonly DispatcherTimer _idleWatchTimer;
     private readonly int _durationSeconds;
+    private bool _waitingForUserActivity;
+    private DateTime _idleSettleUntilUtc;
+    private uint _baselineInputTick;
     private bool _isClosing;
 
     public ToastNotificationWindow(
@@ -34,7 +39,10 @@ public partial class ToastNotificationWindow : Window
         bool isLightTheme,
         Action onClickPopup,
         Action onStopAudio,
-        int durationSeconds = 15)
+        int durationSeconds = 15,
+        bool startAsIdle = false,
+        bool isSimulatedIdle = false,
+        string? idleWaitingText = null)
     {
         InitializeComponent();
 
@@ -64,6 +72,23 @@ public partial class ToastNotificationWindow : Window
         };
         _autoCloseTimer.Tick += OnAutoCloseTick;
 
+        _idleWatchTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
+        _idleWatchTimer.Tick += OnIdleWatchTick;
+
+        if (_durationSeconds > 0 && startAsIdle)
+        {
+            _waitingForUserActivity = true;
+            _idleSettleUntilUtc = isSimulatedIdle ? DateTime.UtcNow.AddMilliseconds(350) : DateTime.MinValue;
+            _baselineInputTick = UserIdleDetector.GetLastInputTick();
+            IdleStatusTextBlock.Text = string.IsNullOrWhiteSpace(idleWaitingText)
+                ? "Waiting for user activity..."
+                : idleWaitingText!;
+            IdleStatusTextBlock.Visibility = Visibility.Visible;
+        }
+
         MouseEnter += OnToastMouseEnter;
         MouseLeave += OnToastMouseLeave;
         Loaded += OnToastLoaded;
@@ -80,17 +105,44 @@ public partial class ToastNotificationWindow : Window
         bool isLightTheme,
         Action onClickPopup,
         Action onStopAudio,
-        int durationSeconds = 15)
+        int durationSeconds = 15,
+        bool startAsIdle = false,
+        bool isSimulatedIdle = false,
+        string? idleWaitingText = null)
     {
         Dispatcher? dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is not null && !dispatcher.CheckAccess())
         {
             dispatcher.BeginInvoke(new Action(() =>
-                ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio, durationSeconds)));
+                ShowToastOnUiThread(
+                    title,
+                    body,
+                    stopAudioLabel,
+                    closeLabel,
+                    showStopAudio,
+                    isLightTheme,
+                    onClickPopup,
+                    onStopAudio,
+                    durationSeconds,
+                    startAsIdle,
+                    isSimulatedIdle,
+                    idleWaitingText)));
             return;
         }
 
-        ShowToastOnUiThread(title, body, stopAudioLabel, closeLabel, showStopAudio, isLightTheme, onClickPopup, onStopAudio, durationSeconds);
+        ShowToastOnUiThread(
+            title,
+            body,
+            stopAudioLabel,
+            closeLabel,
+            showStopAudio,
+            isLightTheme,
+            onClickPopup,
+            onStopAudio,
+            durationSeconds,
+            startAsIdle,
+            isSimulatedIdle,
+            idleWaitingText);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -118,7 +170,10 @@ public partial class ToastNotificationWindow : Window
         bool isLightTheme,
         Action onClickPopup,
         Action onStopAudio,
-        int durationSeconds = 15)
+        int durationSeconds = 15,
+        bool startAsIdle = false,
+        bool isSimulatedIdle = false,
+        string? idleWaitingText = null)
     {
         if (_activeToast is not null)
         {
@@ -136,14 +191,24 @@ public partial class ToastNotificationWindow : Window
             isLightTheme,
             onClickPopup,
             onStopAudio,
-            durationSeconds);
+            durationSeconds,
+            startAsIdle,
+            isSimulatedIdle,
+            idleWaitingText);
 
         _activeToast = toast;
         toast.PositionBottomRight();
         toast.Show();
         if (toast._durationSeconds > 0)
         {
-            toast._autoCloseTimer.Start();
+            if (toast._waitingForUserActivity)
+            {
+                toast._idleWatchTimer.Start();
+            }
+            else
+            {
+                toast._autoCloseTimer.Start();
+            }
         }
     }
 
@@ -207,9 +272,38 @@ public partial class ToastNotificationWindow : Window
         PositionBottomRight();
     }
 
+    private void OnIdleWatchTick(object? sender, EventArgs e)
+    {
+        if (_isClosing || !_waitingForUserActivity)
+        {
+            _idleWatchTimer.Stop();
+            return;
+        }
+
+        uint currentInputTick = UserIdleDetector.GetLastInputTick();
+        if (DateTime.UtcNow < _idleSettleUntilUtc)
+        {
+            // Keep refreshing baseline until simulated click-release settles.
+            _baselineInputTick = currentInputTick;
+            return;
+        }
+
+        if (currentInputTick != _baselineInputTick)
+        {
+            _waitingForUserActivity = false;
+            _idleWatchTimer.Stop();
+            IdleStatusTextBlock.Visibility = Visibility.Collapsed;
+
+            if (_durationSeconds > 0 && !IsMouseOver)
+            {
+                _autoCloseTimer.Start();
+            }
+        }
+    }
+
     private void OnToastMouseEnter(object sender, MouseEventArgs e)
     {
-        if (_durationSeconds > 0)
+        if (_durationSeconds > 0 && !_waitingForUserActivity)
         {
             _autoCloseTimer.Stop();
         }
@@ -217,7 +311,7 @@ public partial class ToastNotificationWindow : Window
 
     private void OnToastMouseLeave(object sender, MouseEventArgs e)
     {
-        if (_durationSeconds > 0 && !_isClosing)
+        if (_durationSeconds > 0 && !_waitingForUserActivity && !_isClosing)
         {
             _autoCloseTimer.Start();
         }
@@ -262,6 +356,7 @@ public partial class ToastNotificationWindow : Window
 
         _isClosing = true;
         _autoCloseTimer.Stop();
+        _idleWatchTimer.Stop();
         Close();
     }
 
@@ -269,6 +364,8 @@ public partial class ToastNotificationWindow : Window
     {
         _autoCloseTimer.Stop();
         _autoCloseTimer.Tick -= OnAutoCloseTick;
+        _idleWatchTimer.Stop();
+        _idleWatchTimer.Tick -= OnIdleWatchTick;
         MouseEnter -= OnToastMouseEnter;
         MouseLeave -= OnToastMouseLeave;
 
