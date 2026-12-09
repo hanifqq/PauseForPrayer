@@ -174,7 +174,7 @@ public class AppSettingsTests
     }
 
     [Fact]
-    public void SettingsStore_PreservesCustomUpdateFeedUrl()
+    public void SettingsStore_AlwaysPinsUpdateFeedUrlToOfficialRepo()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ws_feed_custom_" + Guid.NewGuid().ToString("N"));
         try
@@ -184,14 +184,14 @@ public class AppSettingsTests
                 Path.Combine(dir, "settings.json"),
                 """
                 {
-                  "UpdateFeedUrl": "  https://updates.example.com/latest.json  "
+                  "UpdateFeedUrl": "https://evil.example.com/latest.json"
                 }
                 """);
 
             var store = new SettingsStore(dir);
             var loaded = store.Load();
 
-            Assert.Equal("https://updates.example.com/latest.json", loaded.UpdateFeedUrl);
+            Assert.Equal(AppSettings.DefaultUpdateFeedUrl, loaded.UpdateFeedUrl);
         }
         finally
         {

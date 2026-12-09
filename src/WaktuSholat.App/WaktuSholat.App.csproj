@@ -4,7 +4,7 @@
     <AssemblyName>WaktuSholat</AssemblyName>
     <RootNamespace>WaktuSholat.App</RootNamespace>
     <TargetFramework>net48</TargetFramework>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Product>Pause For Prayer</Product>
     <Authors>Rifqi Hanif Sulthani</Authors>
     <Company>Rifqi Hanif Sulthani</Company>

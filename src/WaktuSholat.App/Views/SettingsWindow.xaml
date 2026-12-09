@@ -1437,23 +1437,6 @@
                                 <CheckBox x:Name="AutoUpdateCheckBox"
                                           Margin="0,0,0,12" />
 
-                                <TextBlock x:Name="UpdateFeedLabel"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                           Margin="0,0,0,4" />
-
-                                <Grid Margin="0,0,0,10">
-                                    <TextBox x:Name="UpdateFeedTextBox"
-                                             TextChanged="OnUpdateFeedTextChanged" />
-                                    <TextBlock x:Name="UpdateFeedPlaceholder"
-                                               Margin="11,0,10,0"
-                                               VerticalAlignment="Center"
-                                               FontSize="12.5"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                               IsHitTestVisible="False" />
-                                </Grid>
-
                                 <StackPanel Orientation="Horizontal">
                                     <Button x:Name="CheckUpdateButton"
                                             Style="{DynamicResource SecondaryButtonStyle}"

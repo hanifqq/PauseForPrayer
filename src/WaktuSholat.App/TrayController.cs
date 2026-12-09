@@ -363,7 +363,7 @@ public sealed class TrayController : IDisposable
         return todayResult;
     }
 
-    public async Task<UpdateCheckResult> CheckAndDownloadUpdateAsync(string? feedUrlOverride, CancellationToken ct)
+    public async Task<UpdateCheckResult> CheckAndDownloadUpdateAsync(CancellationToken ct)
     {
         if (_isCheckingUpdate)
         {
@@ -375,12 +375,8 @@ public sealed class TrayController : IDisposable
         _isCheckingUpdate = true;
         try
         {
-            string? effectiveFeed = string.IsNullOrWhiteSpace(feedUrlOverride)
-                ? _settings.UpdateFeedUrl
-                : feedUrlOverride!.Trim();
-
             UpdateCheckResult check = await _updateService
-                .CheckForUpdateAsync(effectiveFeed, CurrentAppVersion, ct)
+                .CheckForUpdateAsync(AppSettings.DefaultUpdateFeedUrl, CurrentAppVersion, ct)
                 .ConfigureAwait(true);
 
             if (!check.Succeeded || !check.UpdateAvailable || check.Update is null)
@@ -543,7 +539,7 @@ public sealed class TrayController : IDisposable
         await RefreshSchedulesAsync().ConfigureAwait(true);
         TrimStartupWorkingSet();
 
-        if (_settings.AutoUpdateEnabled && !string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl) && !_disposed)
+        if (_settings.AutoUpdateEnabled && !_disposed)
         {
             _ = RunDelayedStartupUpdateCheckAsync();
         }
@@ -563,7 +559,7 @@ public sealed class TrayController : IDisposable
 
     private async Task RunBackgroundUpdateCheckAsync()
     {
-        if (_disposed || !_settings.AutoUpdateEnabled || string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl))
+        if (_disposed || !_settings.AutoUpdateEnabled)
         {
             return;
         }
@@ -571,7 +567,7 @@ public sealed class TrayController : IDisposable
         try
         {
             bool wasAlreadyReady = _readyUpdateInfo is not null;
-            UpdateCheckResult result = await CheckAndDownloadUpdateAsync(_settings.UpdateFeedUrl, _lifetimeCts.Token)
+            UpdateCheckResult result = await CheckAndDownloadUpdateAsync(_lifetimeCts.Token)
                 .ConfigureAwait(true);
 
             if (!wasAlreadyReady && result.UpdateAvailable && _readyUpdateInfo is not null && !_disposed)

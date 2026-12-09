@@ -82,9 +82,7 @@ public sealed class SettingsStore
         settings.HijriOffsetDays = AppSettings.ClampHijriOffset(settings.HijriOffsetDays);
         settings.NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds);
         settings.ManualOffsetMinutes = AppSettings.ClampManualOffset(settings.ManualOffsetMinutes);
-        settings.UpdateFeedUrl = string.IsNullOrWhiteSpace(settings.UpdateFeedUrl)
-            ? AppSettings.DefaultUpdateFeedUrl
-            : settings.UpdateFeedUrl!.Trim();
+        settings.UpdateFeedUrl = AppSettings.DefaultUpdateFeedUrl;
         if (!Enum.IsDefined(typeof(ThemePack), settings.ThemePack))
         {
             settings.ThemePack = ThemePack.MadinahEmerald;
@@ -146,7 +144,7 @@ public sealed class SettingsStore
             Language = source.Language,
             AutoStart = source.AutoStart,
             AutoUpdateEnabled = source.AutoUpdateEnabled,
-            UpdateFeedUrl = source.UpdateFeedUrl,
+            UpdateFeedUrl = AppSettings.DefaultUpdateFeedUrl,
             ThemePack = source.ThemePack,
             ThemeMode = source.ThemeMode
         };

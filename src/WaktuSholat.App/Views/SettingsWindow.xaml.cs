@@ -44,7 +44,7 @@ public partial class SettingsWindow : Window
     private readonly AudioPlayerService _audioPlayer;
     private readonly IpLocationClient _ipLocationClient;
     private readonly Func<LocationInfo, CalculationMethod, int, CancellationToken, Task<ScheduleRefreshResult>> _refreshScheduleAsync;
-    private readonly Func<string?, CancellationToken, Task<UpdateCheckResult>> _checkUpdateAsync;
+    private readonly Func<CancellationToken, Task<UpdateCheckResult>> _checkUpdateAsync;
     private readonly Action _installReadyUpdate;
     private readonly Func<string?> _getReadyUpdateVersion;
     private readonly Action<AppSettings, NotificationPreviewKind, bool> _previewNotification;
@@ -79,7 +79,7 @@ public partial class SettingsWindow : Window
         AudioPlayerService audioPlayer,
         IpLocationClient ipLocationClient,
         Func<LocationInfo, CalculationMethod, int, CancellationToken, Task<ScheduleRefreshResult>> refreshScheduleAsync,
-        Func<string?, CancellationToken, Task<UpdateCheckResult>> checkUpdateAsync,
+        Func<CancellationToken, Task<UpdateCheckResult>> checkUpdateAsync,
         Action installReadyUpdate,
         Func<string?> getReadyUpdateVersion,
         Action<AppSettings, NotificationPreviewKind, bool> previewNotification,
@@ -153,7 +153,6 @@ public partial class SettingsWindow : Window
             FridayPrePrayerComboBox.IsEnabled = settings.FridayModeEnabled;
             AutoStartCheckBox.IsChecked = settings.AutoStart;
             AutoUpdateCheckBox.IsChecked = settings.AutoUpdateEnabled;
-            UpdateFeedTextBox.Text = settings.UpdateFeedUrl ?? string.Empty;
 
             PrePrayerVolumeSlider.Value = AudioSlotSettings.ClampVolume(settings.PrePrayerAudio?.VolumePercent ?? 80);
             ExactTimeVolumeSlider.Value = AudioSlotSettings.ClampVolume(settings.ExactTimeAudio?.VolumePercent ?? 100);
@@ -269,11 +268,6 @@ public partial class SettingsWindow : Window
             Strings.Get("SettingsCurrentVersionLabel", lang),
             TrayController.CurrentAppVersion.ToString(3));
         AutoUpdateCheckBox.Content = Strings.Get("SettingsAutoUpdateLabel", lang);
-        UpdateFeedLabel.Text = Strings.Get("SettingsUpdateFeedLabel", lang);
-        UpdateFeedPlaceholder.Text = Strings.Get("SettingsUpdateFeedPlaceholder", lang);
-        UpdateFeedPlaceholder.Visibility = string.IsNullOrEmpty(UpdateFeedTextBox.Text)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
         CheckUpdateButtonText.Text = Strings.Get(
             _isCheckingUpdate ? "SettingsCheckingUpdate" : "SettingsCheckUpdateButton",
             lang);
@@ -315,7 +309,6 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(FridayPrePrayerComboBox, FridayPrePrayerLabel.Text);
         AutomationProperties.SetName(LanguageComboBox, LanguageLabel.Text);
         AutomationProperties.SetName(ThemeModeComboBox, ThemeModeLabel.Text);
-        AutomationProperties.SetName(UpdateFeedTextBox, UpdateFeedLabel.Text);
 
         UpdateAllAudioDisplays();
     }
@@ -1317,40 +1310,10 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnUpdateFeedTextChanged(object sender, TextChangedEventArgs e)
-    {
-        UpdateFeedPlaceholder.Visibility = string.IsNullOrEmpty(UpdateFeedTextBox.Text)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-    }
-
     private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
     {
         if (_isCheckingUpdate)
         {
-            return;
-        }
-
-        string rawFeed = (UpdateFeedTextBox.Text ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(rawFeed))
-        {
-            ShowBannerStatus(
-                UpdateStatusBanner,
-                UpdateStatusTextBlock,
-                UpdateStatusIconPath,
-                success: false,
-                Strings.Get("SettingsUpdateNotConfigured", _currentLanguage));
-            return;
-        }
-
-        if (AppUpdateService.NormalizeFeedUrl(rawFeed) is null)
-        {
-            ShowBannerStatus(
-                UpdateStatusBanner,
-                UpdateStatusTextBlock,
-                UpdateStatusIconPath,
-                success: false,
-                Strings.Get("SettingsUpdateInvalidFeed", _currentLanguage));
             return;
         }
 
@@ -1361,7 +1324,7 @@ public partial class SettingsWindow : Window
 
         try
         {
-            UpdateCheckResult result = await _checkUpdateAsync(rawFeed, _windowCts.Token);
+            UpdateCheckResult result = await _checkUpdateAsync(_windowCts.Token);
             if (_windowCts.IsCancellationRequested)
             {
                 return;
@@ -1688,7 +1651,7 @@ public partial class SettingsWindow : Window
             Language = _currentLanguage,
             AutoStart = AutoStartCheckBox.IsChecked == true,
             AutoUpdateEnabled = AutoUpdateCheckBox.IsChecked == true,
-            UpdateFeedUrl = string.IsNullOrWhiteSpace(UpdateFeedTextBox.Text) ? null : UpdateFeedTextBox.Text.Trim(),
+            UpdateFeedUrl = AppSettings.DefaultUpdateFeedUrl,
             ThemePack = _selectedThemePack,
             ThemeMode = _selectedThemeMode
         };
