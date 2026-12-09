@@ -4,12 +4,17 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using WaktuSholat.Core.Models;
+using WaktuSholat.Core.Services;
 
 namespace WaktuSholat.App.Services;
 
 public static class TrayIconGenerator
 {
-    public static Icon CreateIcon(bool isLightTaskbar, bool isSilent)
+    public static Icon CreateIcon(
+        bool isLightTaskbar,
+        bool isSilent,
+        ThemePack themePack = ThemePack.MadinahEmerald)
     {
         const int size = 32;
         const int ss = size * 4;
@@ -26,9 +31,8 @@ public static class TrayIconGenerator
             Color primaryInk = isLightTaskbar
                 ? Color.FromArgb(255, 24, 26, 24)     // #181A18
                 : Color.FromArgb(255, 242, 244, 242); // #F2F4F2
-            Color accentColor = isLightTaskbar
-                ? Color.FromArgb(255, 15, 107, 86)    // #0F6B56
-                : Color.FromArgb(255, 76, 195, 161);  // #4CC3A1
+            ThemePalette palette = ThemeCatalog.GetPalette(themePack, isLightTaskbar);
+            Color accentColor = ColorTranslator.FromHtml(palette.Accent);
             Color muteBadgeColor = isLightTaskbar
                 ? Color.FromArgb(255, 184, 50, 39)    // #B83227
                 : Color.FromArgb(255, 242, 139, 125); // #F28B7D

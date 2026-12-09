@@ -28,7 +28,7 @@ public class AppSettingsTests
         Assert.Equal("id", s.Language);
         Assert.True(s.AutoStart);
         Assert.True(s.AutoUpdateEnabled);
-        Assert.Null(s.UpdateFeedUrl);
+        Assert.Equal(AppSettings.DefaultUpdateFeedUrl, s.UpdateFeedUrl);
         Assert.Equal("1301", s.Location.CityId);
         Assert.False(s.Location.IsLocationConfirmed);
     }
@@ -133,6 +133,65 @@ public class AppSettingsTests
             Assert.True(loaded.FridayModeEnabled);
             Assert.Equal(30, loaded.FridayPrePrayerMinutes);
             Assert.Equal(15, loaded.NotificationDurationSeconds);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsStore_UpgradesEmptyUpdateFeedUrlToDefault()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ws_feed_default_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(
+                Path.Combine(dir, "settings.json"),
+                """
+                {
+                  "UpdateFeedUrl": null,
+                  "AutoUpdateEnabled": true
+                }
+                """);
+
+            var store = new SettingsStore(dir);
+            var loaded = store.Load();
+
+            Assert.Equal(AppSettings.DefaultUpdateFeedUrl, loaded.UpdateFeedUrl);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsStore_PreservesCustomUpdateFeedUrl()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ws_feed_custom_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(
+                Path.Combine(dir, "settings.json"),
+                """
+                {
+                  "UpdateFeedUrl": "  https://updates.example.com/latest.json  "
+                }
+                """);
+
+            var store = new SettingsStore(dir);
+            var loaded = store.Load();
+
+            Assert.Equal("https://updates.example.com/latest.json", loaded.UpdateFeedUrl);
         }
         finally
         {

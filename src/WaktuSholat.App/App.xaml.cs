@@ -51,7 +51,6 @@ public partial class App : Application
         }
 
         _themeService = new WindowsThemeService();
-        ApplyTheme(_themeService.IsLightTheme);
 
         string settingsFilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -61,6 +60,7 @@ public partial class App : Application
 
         var settingsStore = new SettingsStore();
         AppSettings initialSettings = settingsStore.Load();
+        ApplyTheme(initialSettings.ThemePack, initialSettings.ThemeMode);
 
         _httpClient = new HttpClient();
         var cache = new MonthlyScheduleCache();
@@ -122,13 +122,11 @@ public partial class App : Application
         Dispatcher.BeginInvoke(new Action(() => _trayController?.ShowPopup()));
     }
 
-    private void ApplyTheme(bool isLightTheme)
+    private void ApplyTheme(ThemePack pack, ThemeAppearanceMode mode)
     {
-        string targetSource = isLightTheme ? LightThemeSource : DarkThemeSource;
-        var nextDictionary = new ResourceDictionary
-        {
-            Source = new Uri(targetSource, UriKind.Relative)
-        };
+        bool isLight = ThemeCatalog.ResolveIsLight(mode, _themeService?.IsLightTheme ?? true);
+        ThemePalette palette = ThemeCatalog.GetPalette(pack, isLight);
+        ResourceDictionary nextDictionary = ThemeResourceBuilder.BuildDictionary(palette);
 
         var merged = Resources.MergedDictionaries;
         if (_activeThemeDictionary is not null)

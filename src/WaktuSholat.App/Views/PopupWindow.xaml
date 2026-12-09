@@ -96,6 +96,18 @@
                         </StackPanel>
                     </Button>
 
+                    <Button x:Name="CalendarButton"
+                            Style="{DynamicResource IconButtonStyle}"
+                            Margin="0,0,4,0"
+                            Click="OnCalendarClick">
+                        <Viewbox Width="15" Height="15">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource IconCalendar}"
+                                      Fill="{DynamicResource TextSecondaryBrush}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+
                     <Button x:Name="SettingsButton"
                             Style="{DynamicResource IconButtonStyle}"
                             Click="OnSettingsClick">

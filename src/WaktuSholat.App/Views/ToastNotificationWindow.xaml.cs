@@ -5,8 +5,11 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WaktuSholat.App.Services;
+using WaktuSholat.Core.Models;
+using WaktuSholat.Core.Services;
 using AutomationProperties = System.Windows.Automation.AutomationProperties;
 
 namespace WaktuSholat.App.Views;
@@ -17,40 +20,55 @@ public partial class ToastNotificationWindow : Window
     private const int WsExToolWindow = 0x00000080;
     private const int WsExNoActivate = 0x08000000;
     private const double WorkAreaMargin = 16.0;
+    private const double SlideOffsetPx = 24.0;
+
+    private static readonly TimeSpan EnterDuration = TimeSpan.FromMilliseconds(280);
+    private static readonly TimeSpan AutoExitDuration = TimeSpan.FromMilliseconds(320);
+    private static readonly TimeSpan QuickExitDuration = TimeSpan.FromMilliseconds(180);
+    private static readonly TimeSpan HoverRecoverDuration = TimeSpan.FromMilliseconds(160);
 
     private static ToastNotificationWindow? _activeToast;
 
     private readonly Action _onClickPopup;
-    private readonly Action _onStopAudio;
+    private readonly Action? _onStopAudio;
     private readonly DispatcherTimer _autoCloseTimer;
     private readonly DispatcherTimer _idleWatchTimer;
+    private readonly DispatcherTimer _hoverWatchTimer;
     private readonly int _durationSeconds;
     private bool _waitingForUserActivity;
     private DateTime _idleSettleUntilUtc;
     private uint _baselineInputTick;
     private bool _isClosing;
+    private bool _isExiting;
+    private bool _exitCancelable;
+    private int _animationGeneration;
+
+    internal Func<bool>? HoverProbeOverride { get; set; }
+    internal Func<bool>? AnimationsEnabledOverride { get; set; }
+    internal bool IsAnimatingExit => _isExiting;
 
     public ToastNotificationWindow(
         string title,
         string body,
-        string stopAudioLabel,
         string closeLabel,
-        bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
-        Action onStopAudio,
         int durationSeconds = 15,
         bool startAsIdle = false,
         bool isSimulatedIdle = false,
-        string? idleWaitingText = null)
+        string? idleWaitingText = null,
+        string? stopAudioLabel = null,
+        bool showStopAudio = false,
+        Action? onStopAudio = null,
+        ThemePack themePack = ThemePack.MadinahEmerald)
     {
         InitializeComponent();
 
         _onClickPopup = onClickPopup ?? throw new ArgumentNullException(nameof(onClickPopup));
-        _onStopAudio = onStopAudio ?? throw new ArgumentNullException(nameof(onStopAudio));
+        _onStopAudio = onStopAudio;
         _durationSeconds = durationSeconds < 0 ? 0 : durationSeconds;
 
-        ApplyThemeResources(isLightTheme);
+        ApplyThemeResources(ThemeCatalog.GetPalette(themePack, isLightTheme));
 
         TitleTextBlock.Text = title ?? string.Empty;
         BodyTextBlock.Text = body ?? string.Empty;
@@ -59,12 +77,10 @@ public partial class ToastNotificationWindow : Window
         CloseButton.ToolTip = effectiveCloseLabel;
         AutomationProperties.SetName(CloseButton, effectiveCloseLabel);
 
-        if (showStopAudio && !string.IsNullOrWhiteSpace(stopAudioLabel))
-        {
-            StopAudioButton.Content = stopAudioLabel;
-            AutomationProperties.SetName(StopAudioButton, stopAudioLabel);
-            ActionsPanel.Visibility = Visibility.Visible;
-        }
+        string effectiveStopLabel = string.IsNullOrWhiteSpace(stopAudioLabel) ? "Stop Audio" : stopAudioLabel!;
+        StopAudioButton.ToolTip = effectiveStopLabel;
+        AutomationProperties.SetName(StopAudioButton, effectiveStopLabel);
+        SetAudioPlaying(showStopAudio && _onStopAudio is not null);
 
         _autoCloseTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
         {
@@ -77,6 +93,12 @@ public partial class ToastNotificationWindow : Window
             Interval = TimeSpan.FromMilliseconds(250)
         };
         _idleWatchTimer.Tick += OnIdleWatchTick;
+
+        _hoverWatchTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(200)
+        };
+        _hoverWatchTimer.Tick += OnHoverWatchTick;
 
         if (_durationSeconds > 0 && startAsIdle)
         {
@@ -99,16 +121,17 @@ public partial class ToastNotificationWindow : Window
     public static void ShowToast(
         string title,
         string body,
-        string stopAudioLabel,
         string closeLabel,
-        bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
-        Action onStopAudio,
         int durationSeconds = 15,
         bool startAsIdle = false,
         bool isSimulatedIdle = false,
-        string? idleWaitingText = null)
+        string? idleWaitingText = null,
+        string? stopAudioLabel = null,
+        bool showStopAudio = false,
+        Action? onStopAudio = null,
+        ThemePack themePack = ThemePack.MadinahEmerald)
     {
         Dispatcher? dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is not null && !dispatcher.CheckAccess())
@@ -117,32 +140,70 @@ public partial class ToastNotificationWindow : Window
                 ShowToastOnUiThread(
                     title,
                     body,
-                    stopAudioLabel,
                     closeLabel,
-                    showStopAudio,
                     isLightTheme,
                     onClickPopup,
-                    onStopAudio,
                     durationSeconds,
                     startAsIdle,
                     isSimulatedIdle,
-                    idleWaitingText)));
+                    idleWaitingText,
+                    stopAudioLabel,
+                    showStopAudio,
+                    onStopAudio,
+                    themePack)));
             return;
         }
 
         ShowToastOnUiThread(
             title,
             body,
-            stopAudioLabel,
             closeLabel,
-            showStopAudio,
             isLightTheme,
             onClickPopup,
-            onStopAudio,
             durationSeconds,
             startAsIdle,
             isSimulatedIdle,
-            idleWaitingText);
+            idleWaitingText,
+            stopAudioLabel,
+            showStopAudio,
+            onStopAudio,
+            themePack);
+    }
+
+    public static void UpdateActiveTheme(ThemePalette palette)
+    {
+        if (palette is null)
+        {
+            return;
+        }
+
+        Dispatcher? dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(new Action(() => _activeToast?.ApplyThemeResources(palette)));
+            return;
+        }
+
+        _activeToast?.ApplyThemeResources(palette);
+    }
+
+    public static void UpdateActiveAudioPlaying(bool isPlaying)
+    {
+        Dispatcher? dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(new Action(() => _activeToast?.SetAudioPlaying(isPlaying)));
+            return;
+        }
+
+        _activeToast?.SetAudioPlaying(isPlaying);
+    }
+
+    public void SetAudioPlaying(bool isPlaying)
+    {
+        StopAudioButton.Visibility = isPlaying && _onStopAudio is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -159,42 +220,46 @@ public partial class ToastNotificationWindow : Window
         long currentStyle = GetWindowLongPtrCompat(hwnd, GwlExStyle).ToInt64();
         long updatedStyle = currentStyle | WsExToolWindow | WsExNoActivate;
         SetWindowLongPtrCompat(hwnd, GwlExStyle, new IntPtr(updatedStyle));
+
+        PrepareEnterVisualState();
     }
 
     private static void ShowToastOnUiThread(
         string title,
         string body,
-        string stopAudioLabel,
         string closeLabel,
-        bool showStopAudio,
         bool isLightTheme,
         Action onClickPopup,
-        Action onStopAudio,
         int durationSeconds = 15,
         bool startAsIdle = false,
         bool isSimulatedIdle = false,
-        string? idleWaitingText = null)
+        string? idleWaitingText = null,
+        string? stopAudioLabel = null,
+        bool showStopAudio = false,
+        Action? onStopAudio = null,
+        ThemePack themePack = ThemePack.MadinahEmerald)
     {
         if (_activeToast is not null)
         {
             ToastNotificationWindow previous = _activeToast;
             _activeToast = null;
-            previous.CloseSafely();
+            previous.CloseImmediately();
         }
 
         var toast = new ToastNotificationWindow(
             title,
             body,
-            stopAudioLabel,
             closeLabel,
-            showStopAudio,
             isLightTheme,
             onClickPopup,
-            onStopAudio,
             durationSeconds,
             startAsIdle,
             isSimulatedIdle,
-            idleWaitingText);
+            idleWaitingText,
+            stopAudioLabel,
+            showStopAudio,
+            onStopAudio,
+            themePack);
 
         _activeToast = toast;
         toast.PositionBottomRight();
@@ -205,6 +270,10 @@ public partial class ToastNotificationWindow : Window
             {
                 toast._idleWatchTimer.Start();
             }
+            else if (toast.IsCursorOverToast())
+            {
+                toast.PauseAutoCloseForHover();
+            }
             else
             {
                 toast._autoCloseTimer.Start();
@@ -212,36 +281,17 @@ public partial class ToastNotificationWindow : Window
         }
     }
 
-    private void ApplyThemeResources(bool isLightTheme)
+    private void ApplyThemeResources(ThemePalette palette)
     {
-        if (isLightTheme)
-        {
-            SetBrush("SurfaceBrush", "#F7F6F2");
-            SetBrush("CardBrush", "#FFFFFF");
-            SetBrush("BorderBrush", "#E2DFD7");
-            SetBrush("AccentBrush", "#0F6B56");
-            SetBrush("TextPrimaryBrush", "#181A18");
-            SetBrush("TextSecondaryBrush", "#505854");
-            SetBrush("CloseHoverBrush", "#EFECE5");
-            SetBrush("StopButtonBgBrush", "#FDF3F2");
-            SetBrush("StopButtonHoverBrush", "#F9E4E2");
-            SetBrush("StopButtonFgBrush", "#A82A20");
-            SetBrush("StopButtonBorderBrush", "#E5B8B3");
-        }
-        else
-        {
-            SetBrush("SurfaceBrush", "#141816");
-            SetBrush("CardBrush", "#1C211F");
-            SetBrush("BorderBrush", "#2D3532");
-            SetBrush("AccentBrush", "#4CC3A1");
-            SetBrush("TextPrimaryBrush", "#F2F4F2");
-            SetBrush("TextSecondaryBrush", "#A9B3AE");
-            SetBrush("CloseHoverBrush", "#2A312E");
-            SetBrush("StopButtonBgBrush", "#2A201F");
-            SetBrush("StopButtonHoverBrush", "#382826");
-            SetBrush("StopButtonFgBrush", "#F28B7D");
-            SetBrush("StopButtonBorderBrush", "#5A3935");
-        }
+        SetBrush("SurfaceBrush", palette.Surface);
+        SetBrush("CardBrush", palette.Card);
+        SetBrush("BorderBrush", palette.Border);
+        SetBrush("AccentBrush", palette.Accent);
+        SetBrush("TextPrimaryBrush", palette.TextPrimary);
+        SetBrush("TextSecondaryBrush", palette.TextSecondary);
+        SetBrush("CloseHoverBrush", palette.ControlHover);
+        SetBrush("StopHoverBgBrush", palette.DangerHoverBg);
+        SetBrush("StopHoverFgBrush", palette.Danger);
     }
 
     private void SetBrush(string key, string hexColor)
@@ -258,13 +308,17 @@ public partial class ToastNotificationWindow : Window
         double width = ActualWidth > 0 ? ActualWidth : Width;
         double height = ActualHeight > 0 ? ActualHeight : 110;
 
-        Left = workArea.Right - width - WorkAreaMargin;
+        Left = workArea.Right - width;
         Top = workArea.Bottom - height - WorkAreaMargin;
     }
 
     private void OnToastLoaded(object sender, RoutedEventArgs e)
     {
         PositionBottomRight();
+        if (ShouldAnimate())
+        {
+            BeginEnterAnimation();
+        }
     }
 
     private void OnToastSizeChanged(object sender, SizeChangedEventArgs e)
@@ -294,60 +348,303 @@ public partial class ToastNotificationWindow : Window
             _idleWatchTimer.Stop();
             IdleStatusTextBlock.Visibility = Visibility.Collapsed;
 
-            if (_durationSeconds > 0 && !IsMouseOver)
+            if (_durationSeconds > 0)
             {
-                _autoCloseTimer.Start();
+                if (IsCursorOverToast())
+                {
+                    PauseAutoCloseForHover();
+                }
+                else
+                {
+                    _autoCloseTimer.Start();
+                }
             }
+        }
+    }
+
+    internal bool IsCursorOverToast()
+    {
+        if (HoverProbeOverride is not null)
+        {
+            return HoverProbeOverride();
+        }
+
+        if (IsMouseOver)
+        {
+            return true;
+        }
+
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out NativeRect rect) && GetCursorPos(out NativePoint pt))
+        {
+            return pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
+        }
+
+        return false;
+    }
+
+    private void PauseAutoCloseForHover()
+    {
+        _autoCloseTimer.Stop();
+        if (_durationSeconds > 0 && !_waitingForUserActivity && !_isClosing)
+        {
+            _hoverWatchTimer.Start();
+        }
+    }
+
+    private void ResumeAutoCloseAfterHover()
+    {
+        _hoverWatchTimer.Stop();
+        if (_durationSeconds > 0 && !_waitingForUserActivity && !_isClosing)
+        {
+            _autoCloseTimer.Stop();
+            _autoCloseTimer.Start();
         }
     }
 
     private void OnToastMouseEnter(object sender, MouseEventArgs e)
     {
-        if (_durationSeconds > 0 && !_waitingForUserActivity)
+        if (_isClosing)
         {
-            _autoCloseTimer.Stop();
+            return;
+        }
+
+        if (_isExiting && _exitCancelable)
+        {
+            CancelExitForHover();
+            return;
+        }
+
+        if (_durationSeconds > 0 && !_waitingForUserActivity && !_isExiting)
+        {
+            PauseAutoCloseForHover();
         }
     }
 
     private void OnToastMouseLeave(object sender, MouseEventArgs e)
     {
-        if (_durationSeconds > 0 && !_waitingForUserActivity && !_isClosing)
+        if (_durationSeconds > 0 && !_waitingForUserActivity && !_isClosing && !_isExiting && !IsCursorOverToast())
         {
-            _autoCloseTimer.Start();
+            ResumeAutoCloseAfterHover();
+        }
+    }
+
+    private void OnHoverWatchTick(object? sender, EventArgs e)
+    {
+        if (_isClosing || _waitingForUserActivity || _isExiting)
+        {
+            _hoverWatchTimer.Stop();
+            return;
+        }
+
+        if (!IsCursorOverToast())
+        {
+            ResumeAutoCloseAfterHover();
         }
     }
 
     private void OnAutoCloseTick(object? sender, EventArgs e)
     {
-        CloseSafely();
+        if (_isClosing || _isExiting)
+        {
+            return;
+        }
+
+        if (IsCursorOverToast())
+        {
+            PauseAutoCloseForHover();
+            return;
+        }
+
+        BeginExit(AutoExitDuration, cancelable: true);
     }
 
     private void OnCardMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_isClosing || (_isExiting && !_exitCancelable))
+        {
+            return;
+        }
+
         if (IsInsideButton(e.OriginalSource as DependencyObject))
         {
             return;
         }
 
         e.Handled = true;
-        CloseSafely();
+        BeginExit(QuickExitDuration, cancelable: false);
         _onClickPopup.Invoke();
     }
 
     private void OnStopAudioClick(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        _onStopAudio.Invoke();
-        CloseSafely();
+        if (_isExiting && _exitCancelable)
+        {
+            CancelExitForHover();
+        }
+
+        SetAudioPlaying(false);
+        _onStopAudio?.Invoke();
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        CloseSafely();
+        BeginExit(QuickExitDuration, cancelable: false);
     }
 
-    private void CloseSafely()
+    private bool ShouldAnimate()
+    {
+        return AnimationsEnabledOverride?.Invoke() ?? SystemParameters.ClientAreaAnimation;
+    }
+
+    private void PrepareEnterVisualState()
+    {
+        if (ShouldAnimate())
+        {
+            ToastCardBorder.Opacity = 0.0;
+            ToastCardTransform.X = SlideOffsetPx;
+        }
+        else
+        {
+            ToastCardBorder.Opacity = 1.0;
+            ToastCardTransform.X = 0.0;
+        }
+    }
+
+    private void BeginEnterAnimation()
+    {
+        if (_isClosing || _isExiting)
+        {
+            return;
+        }
+
+        ++_animationGeneration;
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        var opacityAnim = new DoubleAnimation
+        {
+            From = 0.0,
+            To = 1.0,
+            Duration = EnterDuration,
+            EasingFunction = easing
+        };
+
+        var slideAnim = new DoubleAnimation
+        {
+            From = SlideOffsetPx,
+            To = 0.0,
+            Duration = EnterDuration,
+            EasingFunction = easing
+        };
+
+        ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim, HandoffBehavior.SnapshotAndReplace);
+        ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, slideAnim, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void BeginExit(TimeSpan duration, bool cancelable)
+    {
+        if (_isClosing || (_isExiting && !_exitCancelable))
+        {
+            return;
+        }
+
+        _autoCloseTimer.Stop();
+        _idleWatchTimer.Stop();
+
+        if (!cancelable)
+        {
+            _hoverWatchTimer.Stop();
+            IsHitTestVisible = false;
+        }
+
+        if (!ShouldAnimate())
+        {
+            CloseImmediately();
+            return;
+        }
+
+        _isExiting = true;
+        _exitCancelable = cancelable;
+        int generation = ++_animationGeneration;
+        var easing = new CubicEase { EasingMode = EasingMode.EaseIn };
+
+        var opacityAnim = new DoubleAnimation
+        {
+            To = 0.0,
+            Duration = duration,
+            EasingFunction = easing
+        };
+
+        var slideAnim = new DoubleAnimation
+        {
+            To = SlideOffsetPx,
+            Duration = duration,
+            EasingFunction = easing
+        };
+
+        opacityAnim.Completed += (_, _) =>
+        {
+            if (generation != _animationGeneration || _isClosing)
+            {
+                return;
+            }
+
+            if (cancelable && IsCursorOverToast())
+            {
+                CancelExitForHover();
+                return;
+            }
+
+            CloseImmediately();
+        };
+
+        ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim, HandoffBehavior.SnapshotAndReplace);
+        ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, slideAnim, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void CancelExitForHover()
+    {
+        if (_isClosing || !_isExiting || !_exitCancelable)
+        {
+            return;
+        }
+
+        _isExiting = false;
+        _exitCancelable = false;
+        ++_animationGeneration;
+        PauseAutoCloseForHover();
+
+        if (ShouldAnimate())
+        {
+            var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var opacityAnim = new DoubleAnimation
+            {
+                To = 1.0,
+                Duration = HoverRecoverDuration,
+                EasingFunction = easing
+            };
+            var slideAnim = new DoubleAnimation
+            {
+                To = 0.0,
+                Duration = HoverRecoverDuration,
+                EasingFunction = easing
+            };
+
+            ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim, HandoffBehavior.SnapshotAndReplace);
+            ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, slideAnim, HandoffBehavior.SnapshotAndReplace);
+        }
+        else
+        {
+            ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, null);
+            ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, null);
+            ToastCardBorder.Opacity = 1.0;
+            ToastCardTransform.X = 0.0;
+        }
+    }
+
+    private void CloseImmediately()
     {
         if (_isClosing)
         {
@@ -355,17 +652,30 @@ public partial class ToastNotificationWindow : Window
         }
 
         _isClosing = true;
+        _isExiting = false;
+        _exitCancelable = false;
+        ++_animationGeneration;
         _autoCloseTimer.Stop();
         _idleWatchTimer.Stop();
+        _hoverWatchTimer.Stop();
+        ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, null);
+        ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, null);
         Close();
     }
 
     private void OnToastClosed(object? sender, EventArgs e)
     {
+        ++_animationGeneration;
+        _isExiting = false;
+        _exitCancelable = false;
+        ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, null);
+        ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, null);
         _autoCloseTimer.Stop();
         _autoCloseTimer.Tick -= OnAutoCloseTick;
         _idleWatchTimer.Stop();
         _idleWatchTimer.Tick -= OnIdleWatchTick;
+        _hoverWatchTimer.Stop();
+        _hoverWatchTimer.Tick -= OnHoverWatchTick;
         MouseEnter -= OnToastMouseEnter;
         MouseLeave -= OnToastMouseLeave;
 
@@ -414,4 +724,28 @@ public partial class ToastNotificationWindow : Window
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
     private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out NativePoint lpPoint);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect lpRect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
 }

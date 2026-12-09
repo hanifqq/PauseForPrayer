@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -45,11 +47,18 @@ public partial class SettingsWindow : Window
     private readonly Func<string?, CancellationToken, Task<UpdateCheckResult>> _checkUpdateAsync;
     private readonly Action _installReadyUpdate;
     private readonly Func<string?> _getReadyUpdateVersion;
-    private readonly Action<AppSettings, AlertType, bool> _previewNotification;
+    private readonly Action<AppSettings, NotificationPreviewKind, bool> _previewNotification;
     private readonly Action<AppSettings> _onSaved;
+    private readonly Action? _onOpenAbout;
+    private readonly Action<ThemePack, ThemeAppearanceMode>? _onPreviewTheme;
+    private readonly Func<bool>? _getSystemIsLight;
+    private readonly ObservableCollection<ThemePackOption> _themePackOptions = new();
     private readonly CancellationTokenSource _windowCts = new();
 
     private string _currentLanguage;
+    private ThemePack _selectedThemePack;
+    private ThemeAppearanceMode _selectedThemeMode;
+    private bool _didSave;
     private string? _selectedCityId;
     private string _selectedProvince = string.Empty;
     private string _selectedCountryCode = "ID";
@@ -73,8 +82,11 @@ public partial class SettingsWindow : Window
         Func<string?, CancellationToken, Task<UpdateCheckResult>> checkUpdateAsync,
         Action installReadyUpdate,
         Func<string?> getReadyUpdateVersion,
-        Action<AppSettings, AlertType, bool> previewNotification,
-        Action<AppSettings> onSaved)
+        Action<AppSettings, NotificationPreviewKind, bool> previewNotification,
+        Action<AppSettings> onSaved,
+        Action? onOpenAbout = null,
+        Action<ThemePack, ThemeAppearanceMode>? onPreviewTheme = null,
+        Func<bool>? getSystemIsLight = null)
     {
         InitializeComponent();
 
@@ -88,8 +100,19 @@ public partial class SettingsWindow : Window
         _getReadyUpdateVersion = getReadyUpdateVersion ?? throw new ArgumentNullException(nameof(getReadyUpdateVersion));
         _previewNotification = previewNotification ?? throw new ArgumentNullException(nameof(previewNotification));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
+        _onOpenAbout = onOpenAbout;
+        _onPreviewTheme = onPreviewTheme;
+        _getSystemIsLight = getSystemIsLight;
 
         _currentLanguage = NormalizeLanguage(currentSettings.Language);
+        _selectedThemePack = Enum.IsDefined(typeof(ThemePack), currentSettings.ThemePack)
+            ? currentSettings.ThemePack
+            : ThemePack.MadinahEmerald;
+        _selectedThemeMode = Enum.IsDefined(typeof(ThemeAppearanceMode), currentSettings.ThemeMode)
+            ? currentSettings.ThemeMode
+            : ThemeAppearanceMode.System;
+
+        ThemePackItemsControl.ItemsSource = _themePackOptions;
         _prePrayerAudioPath = currentSettings.PrePrayerAudio?.FilePath;
         _exactTimeAudioPath = !string.IsNullOrWhiteSpace(currentSettings.ExactTimeAudio?.FilePath)
             ? currentSettings.ExactTimeAudio!.FilePath
@@ -138,6 +161,8 @@ public partial class SettingsWindow : Window
             UpdateVolumeValueTexts();
 
             RebuildLanguageOptions(_currentLanguage);
+            RebuildThemeModeOptions(_currentLanguage, _selectedThemeMode);
+            RebuildThemePackOptions(_currentLanguage, _selectedThemePack, _selectedThemeMode);
             RebuildPrePrayerOptions(_currentLanguage, AppSettings.NormalizePrePrayerMinutes(settings.PrePrayerMinutes));
             RebuildEndingSoonOptions(_currentLanguage, AppSettings.NormalizeEndingSoonMinutes(settings.EndingSoonMinutes));
             RebuildNotificationDurationOptions(_currentLanguage, AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds));
@@ -145,7 +170,7 @@ public partial class SettingsWindow : Window
             RebuildMethodOptions(_currentLanguage, settings.Method);
             RebuildManualOffsetOptions(AppSettings.ClampManualOffset(settings.ManualOffsetMinutes));
             RebuildHijriOffsetOptions(AppSettings.ClampHijriOffset(settings.HijriOffsetDays));
-            RebuildTestPhaseOptions(_currentLanguage, AlertType.ExactTime);
+            RebuildTestPhaseOptions(_currentLanguage, NotificationPreviewKind.ExactTime);
             UpdateAllAudioDisplays();
         }
         finally
@@ -230,8 +255,13 @@ public partial class SettingsWindow : Window
         EidNoteTextBlock.Text = Strings.Get("SettingsEidNote", lang);
 
         GeneralSectionHeader.Text = Strings.Get("SettingsGeneralSection", lang);
+        AboutButtonText.Text = Strings.Get("SettingsAboutButton", lang);
         LanguageLabel.Text = Strings.Get("SettingsLanguageLabel", lang);
         AutoStartCheckBox.Content = Strings.Get("SettingsAutoStartLabel", lang);
+
+        ThemeSectionHeader.Text = Strings.Get("SettingsThemeSection", lang);
+        ThemeModeLabel.Text = Strings.Get("SettingsThemeModeLabel", lang);
+        ThemePackLabel.Text = Strings.Get("SettingsThemePackLabel", lang);
 
         UpdateSectionHeader.Text = Strings.Get("SettingsUpdateSection", lang);
         CurrentVersionTextBlock.Text = string.Format(
@@ -284,6 +314,7 @@ public partial class SettingsWindow : Window
         AutomationProperties.SetName(HijriOffsetComboBox, HijriOffsetLabel.Text);
         AutomationProperties.SetName(FridayPrePrayerComboBox, FridayPrePrayerLabel.Text);
         AutomationProperties.SetName(LanguageComboBox, LanguageLabel.Text);
+        AutomationProperties.SetName(ThemeModeComboBox, ThemeModeLabel.Text);
         AutomationProperties.SetName(UpdateFeedTextBox, UpdateFeedLabel.Text);
 
         UpdateAllAudioDisplays();
@@ -586,17 +617,18 @@ public partial class SettingsWindow : Window
         HijriOffsetComboBox.SelectedItem = selected ?? items[2];
     }
 
-    private void RebuildTestPhaseOptions(string lang, AlertType selectedPhase)
+    private void RebuildTestPhaseOptions(string lang, NotificationPreviewKind selectedPhase)
     {
-        var items = new List<OptionItem<AlertType>>(3)
+        var items = new List<OptionItem<NotificationPreviewKind>>(4)
         {
-            new(AlertType.PrePrayer, Strings.Get("SettingsPhasePrePrayer", lang)),
-            new(AlertType.ExactTime, Strings.Get("SettingsPhaseExactTime", lang)),
-            new(AlertType.EndingSoon, Strings.Get("SettingsPhaseEndingSoon", lang))
+            new(NotificationPreviewKind.PrePrayer, Strings.Get("SettingsPhasePrePrayer", lang)),
+            new(NotificationPreviewKind.ExactTime, Strings.Get("SettingsPhaseExactTime", lang)),
+            new(NotificationPreviewKind.EndingSoon, Strings.Get("SettingsPhaseEndingSoon", lang)),
+            new(NotificationPreviewKind.SpecialDay, Strings.Get("SettingsPhaseSpecialDay", lang))
         };
 
-        OptionItem<AlertType>? selected = null;
-        foreach (OptionItem<AlertType> item in items)
+        OptionItem<NotificationPreviewKind>? selected = null;
+        foreach (OptionItem<NotificationPreviewKind> item in items)
         {
             if (item.Value == selectedPhase)
             {
@@ -609,17 +641,108 @@ public partial class SettingsWindow : Window
         TestNotificationPhaseComboBox.SelectedItem = selected ?? items[1];
     }
 
+    private void RebuildThemeModeOptions(string lang, ThemeAppearanceMode selectedMode)
+    {
+        var items = new List<OptionItem<ThemeAppearanceMode>>(3)
+        {
+            new(ThemeAppearanceMode.System, Strings.Get("SettingsThemeModeSystem", lang)),
+            new(ThemeAppearanceMode.Light, Strings.Get("SettingsThemeModeLight", lang)),
+            new(ThemeAppearanceMode.Dark, Strings.Get("SettingsThemeModeDark", lang))
+        };
+
+        OptionItem<ThemeAppearanceMode>? selected = null;
+        foreach (OptionItem<ThemeAppearanceMode> item in items)
+        {
+            if (item.Value == selectedMode)
+            {
+                selected = item;
+                break;
+            }
+        }
+
+        ThemeModeComboBox.ItemsSource = items;
+        ThemeModeComboBox.SelectedItem = selected ?? items[0];
+    }
+
+    private void RebuildThemePackOptions(string lang, ThemePack selectedPack, ThemeAppearanceMode mode)
+    {
+        bool isLight = ThemeCatalog.ResolveIsLight(mode, _getSystemIsLight?.Invoke() ?? true);
+        if (_themePackOptions.Count == 0)
+        {
+            foreach (ThemePack pack in ThemeCatalog.AllPacks)
+            {
+                _themePackOptions.Add(new ThemePackOption(
+                    pack,
+                    Strings.ThemePackLabel(pack, lang),
+                    ThemeCatalog.GetPalette(pack, isLight),
+                    pack == selectedPack));
+            }
+
+            return;
+        }
+
+        foreach (ThemePackOption option in _themePackOptions)
+        {
+            option.Label = Strings.ThemePackLabel(option.Pack, lang);
+            option.UpdatePalette(ThemeCatalog.GetPalette(option.Pack, isLight));
+            option.IsSelected = option.Pack == selectedPack;
+        }
+    }
+
+    private void OnThemePackClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not ThemePackOption option)
+        {
+            return;
+        }
+
+        _selectedThemePack = option.Pack;
+        foreach (ThemePackOption item in _themePackOptions)
+        {
+            item.IsSelected = item.Pack == _selectedThemePack;
+        }
+
+        _onPreviewTheme?.Invoke(_selectedThemePack, _selectedThemeMode);
+    }
+
+    private void OnThemeModeSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isPopulatingFields || ThemeModeComboBox.SelectedItem is not OptionItem<ThemeAppearanceMode> modeItem)
+        {
+            return;
+        }
+
+        _selectedThemeMode = modeItem.Value;
+        RebuildThemePackOptions(_currentLanguage, _selectedThemePack, _selectedThemeMode);
+        _onPreviewTheme?.Invoke(_selectedThemePack, _selectedThemeMode);
+    }
+
     private void UpdateAllAudioDisplays()
     {
-        string builtInDefault = Strings.Get("SettingsCustomAudioDefault", _currentLanguage);
-        UpdateAudioDisplay(_prePrayerAudioPath, PrePrayerAudioTextBox, ClearPrePrayerAudioButton, builtInDefault);
-        UpdateAudioDisplay(_exactTimeAudioPath, ExactTimeAudioTextBox, ClearExactTimeAudioButton, builtInDefault);
-        UpdateAudioDisplay(_endingSoonAudioPath, EndingSoonAudioTextBox, ClearEndingSoonAudioButton, builtInDefault);
+        UpdateAudioDisplay(
+            _prePrayerAudioPath,
+            PrePrayerAudioTextBox,
+            ClearPrePrayerAudioButton,
+            Strings.Get("SettingsPrePrayerAudioDefault", _currentLanguage));
+        UpdateAudioDisplay(
+            _exactTimeAudioPath,
+            ExactTimeAudioTextBox,
+            ClearExactTimeAudioButton,
+            Strings.Get("SettingsExactTimeAudioDefault", _currentLanguage));
+        UpdateAudioDisplay(
+            _endingSoonAudioPath,
+            EndingSoonAudioTextBox,
+            ClearEndingSoonAudioButton,
+            Strings.Get("SettingsEndingSoonAudioDefault", _currentLanguage));
+
+        string fridayDefault = !string.IsNullOrWhiteSpace(_exactTimeAudioPath)
+            ? Strings.Get("SettingsFridayAudioFollowsExact", _currentLanguage)
+            : Strings.Get("SettingsFridayAudioDefault", _currentLanguage);
         UpdateAudioDisplay(
             _fridayAudioPath,
             FridayAudioTextBox,
             ClearFridayAudioButton,
-            Strings.Get("SettingsFridayAudioDefault", _currentLanguage));
+            fridayDefault);
     }
 
     private static void UpdateAudioDisplay(string? path, TextBox textBox, Button clearButton, string defaultLabel)
@@ -970,7 +1093,10 @@ public partial class SettingsWindow : Window
     }
 
     private void OnTestPrePrayerAudioClick(object sender, RoutedEventArgs e) =>
-        _audioPlayer.PlayPreview(_prePrayerAudioPath, (int)Math.Round(PrePrayerVolumeSlider.Value));
+        _audioPlayer.PlayPreview(
+            _prePrayerAudioPath,
+            (int)Math.Round(PrePrayerVolumeSlider.Value),
+            BuiltInChimeKind.PrePrayer);
 
     private void OnClearPrePrayerAudioClick(object sender, RoutedEventArgs e)
     {
@@ -985,7 +1111,10 @@ public partial class SettingsWindow : Window
     }
 
     private void OnTestExactTimeAudioClick(object sender, RoutedEventArgs e) =>
-        _audioPlayer.PlayPreview(_exactTimeAudioPath, (int)Math.Round(ExactTimeVolumeSlider.Value));
+        _audioPlayer.PlayPreview(
+            _exactTimeAudioPath,
+            (int)Math.Round(ExactTimeVolumeSlider.Value),
+            BuiltInChimeKind.ExactTime);
 
     private void OnClearExactTimeAudioClick(object sender, RoutedEventArgs e)
     {
@@ -1000,7 +1129,10 @@ public partial class SettingsWindow : Window
     }
 
     private void OnTestEndingSoonAudioClick(object sender, RoutedEventArgs e) =>
-        _audioPlayer.PlayPreview(_endingSoonAudioPath, (int)Math.Round(EndingSoonVolumeSlider.Value));
+        _audioPlayer.PlayPreview(
+            _endingSoonAudioPath,
+            (int)Math.Round(EndingSoonVolumeSlider.Value),
+            BuiltInChimeKind.EndingSoon);
 
     private void OnClearEndingSoonAudioClick(object sender, RoutedEventArgs e)
     {
@@ -1017,7 +1149,10 @@ public partial class SettingsWindow : Window
     private void OnTestFridayAudioClick(object sender, RoutedEventArgs e)
     {
         string? effectivePath = !string.IsNullOrWhiteSpace(_fridayAudioPath) ? _fridayAudioPath : _exactTimeAudioPath;
-        _audioPlayer.PlayPreview(effectivePath, (int)Math.Round(ExactTimeVolumeSlider.Value));
+        _audioPlayer.PlayPreview(
+            effectivePath,
+            (int)Math.Round(ExactTimeVolumeSlider.Value),
+            BuiltInChimeKind.SpecialDay);
     }
 
     private void OnClearFridayAudioClick(object sender, RoutedEventArgs e)
@@ -1046,9 +1181,9 @@ public partial class SettingsWindow : Window
 
     private void OnTestNotificationClick(object sender, RoutedEventArgs e)
     {
-        AlertType phase = TestNotificationPhaseComboBox.SelectedItem is OptionItem<AlertType> phaseItem
+        NotificationPreviewKind phase = TestNotificationPhaseComboBox.SelectedItem is OptionItem<NotificationPreviewKind> phaseItem
             ? phaseItem.Value
-            : AlertType.ExactTime;
+            : NotificationPreviewKind.ExactTime;
 
         AppSettings draft = TryBuildValidatedSettings(out AppSettings? built) && built is not null
             ? built
@@ -1086,7 +1221,9 @@ public partial class SettingsWindow : Window
         NotificationDurationSeconds = NotificationDurationComboBox.SelectedItem is OptionItem<int> durItem ? durItem.Value : 15,
         Method = MethodComboBox.SelectedItem is OptionItem<CalculationMethod> methodItem ? methodItem.Value : CalculationMethod.KemenagRI,
         ManualOffsetMinutes = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0,
-        Language = _currentLanguage
+        Language = _currentLanguage,
+        ThemePack = _selectedThemePack,
+        ThemeMode = _selectedThemeMode
     };
 
     private void OnStopAudioClick(object sender, RoutedEventArgs e)
@@ -1302,6 +1439,11 @@ public partial class SettingsWindow : Window
         _installReadyUpdate();
     }
 
+    private void OnAboutClick(object sender, RoutedEventArgs e)
+    {
+        _onOpenAbout?.Invoke();
+    }
+
     private void UpdateInstallReadyButton()
     {
         string? readyVersion = _getReadyUpdateVersion();
@@ -1368,9 +1510,9 @@ public partial class SettingsWindow : Window
             : CalculationMethod.KemenagRI;
         int manualOffset = ManualOffsetComboBox.SelectedItem is OptionItem<int> offsetItem ? offsetItem.Value : 0;
         int hijriOffset = HijriOffsetComboBox.SelectedItem is OptionItem<int> hijriItem ? hijriItem.Value : 0;
-        AlertType testPhase = TestNotificationPhaseComboBox.SelectedItem is OptionItem<AlertType> phaseItem
+        NotificationPreviewKind testPhase = TestNotificationPhaseComboBox.SelectedItem is OptionItem<NotificationPreviewKind> phaseItem
             ? phaseItem.Value
-            : AlertType.ExactTime;
+            : NotificationPreviewKind.ExactTime;
 
         _isPopulatingFields = true;
         try
@@ -1383,6 +1525,8 @@ public partial class SettingsWindow : Window
                 activeProvince,
                 _selectedCityId);
             RebuildLanguageOptions(_currentLanguage);
+            RebuildThemeModeOptions(_currentLanguage, _selectedThemeMode);
+            RebuildThemePackOptions(_currentLanguage, _selectedThemePack, _selectedThemeMode);
             RebuildPrePrayerOptions(_currentLanguage, prePrayer);
             RebuildEndingSoonOptions(_currentLanguage, endingSoon);
             RebuildFridayPrePrayerOptions(_currentLanguage, fridayPre);
@@ -1392,6 +1536,7 @@ public partial class SettingsWindow : Window
             RebuildHijriOffsetOptions(hijriOffset);
             RebuildTestPhaseOptions(_currentLanguage, testPhase);
             ApplyLocalization(_currentLanguage);
+            UpdateAllAudioDisplays();
         }
         finally
         {
@@ -1420,6 +1565,7 @@ public partial class SettingsWindow : Window
             // Keep saved setting even if HKCU Run write is blocked by endpoint policy.
         }
 
+        _didSave = true;
         _onSaved(updated);
         Close();
     }
@@ -1450,7 +1596,8 @@ public partial class SettingsWindow : Window
         || ManualOffsetComboBox.IsDropDownOpen
         || HijriOffsetComboBox.IsDropDownOpen
         || TestNotificationPhaseComboBox.IsDropDownOpen
-        || LanguageComboBox.IsDropDownOpen;
+        || LanguageComboBox.IsDropDownOpen
+        || ThemeModeComboBox.IsDropDownOpen;
 
     private bool TryBuildValidatedSettings(out AppSettings? settings)
     {
@@ -1541,7 +1688,9 @@ public partial class SettingsWindow : Window
             Language = _currentLanguage,
             AutoStart = AutoStartCheckBox.IsChecked == true,
             AutoUpdateEnabled = AutoUpdateCheckBox.IsChecked == true,
-            UpdateFeedUrl = string.IsNullOrWhiteSpace(UpdateFeedTextBox.Text) ? null : UpdateFeedTextBox.Text.Trim()
+            UpdateFeedUrl = string.IsNullOrWhiteSpace(UpdateFeedTextBox.Text) ? null : UpdateFeedTextBox.Text.Trim(),
+            ThemePack = _selectedThemePack,
+            ThemeMode = _selectedThemeMode
         };
 
         return true;
@@ -1577,9 +1726,113 @@ public partial class SettingsWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        if (!_didSave)
+        {
+            _onPreviewTheme?.Invoke(_initialSettings.ThemePack, _initialSettings.ThemeMode);
+        }
+
         _audioPlayer.PlaybackStateChanged -= OnAudioPlaybackStateChanged;
         _windowCts.Cancel();
         _windowCts.Dispose();
+    }
+
+    internal sealed class ThemePackOption : INotifyPropertyChanged
+    {
+        private string _label;
+        private bool _isSelected;
+        private Brush _previewSurfaceBrush = Brushes.Transparent;
+        private Brush _previewCardBrush = Brushes.Transparent;
+        private Brush _previewBorderBrush = Brushes.Transparent;
+        private Brush _previewAccentBrush = Brushes.Transparent;
+        private Brush _previewHighlightBrush = Brushes.Transparent;
+
+        public ThemePackOption(ThemePack pack, string label, ThemePalette palette, bool isSelected)
+        {
+            Pack = pack;
+            _label = label;
+            _isSelected = isSelected;
+            UpdatePalette(palette);
+        }
+
+        public ThemePack Pack { get; }
+
+        public string Label
+        {
+            get => _label;
+            set
+            {
+                if (!string.Equals(_label, value, StringComparison.Ordinal))
+                {
+                    _label = value;
+                    OnPropertyChanged(nameof(Label));
+                }
+            }
+        }
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected != value)
+                {
+                    _isSelected = value;
+                    OnPropertyChanged(nameof(IsSelected));
+                }
+            }
+        }
+
+        public Brush PreviewSurfaceBrush
+        {
+            get => _previewSurfaceBrush;
+            private set { _previewSurfaceBrush = value; OnPropertyChanged(nameof(PreviewSurfaceBrush)); }
+        }
+
+        public Brush PreviewCardBrush
+        {
+            get => _previewCardBrush;
+            private set { _previewCardBrush = value; OnPropertyChanged(nameof(PreviewCardBrush)); }
+        }
+
+        public Brush PreviewBorderBrush
+        {
+            get => _previewBorderBrush;
+            private set { _previewBorderBrush = value; OnPropertyChanged(nameof(PreviewBorderBrush)); }
+        }
+
+        public Brush PreviewAccentBrush
+        {
+            get => _previewAccentBrush;
+            private set { _previewAccentBrush = value; OnPropertyChanged(nameof(PreviewAccentBrush)); }
+        }
+
+        public Brush PreviewHighlightBrush
+        {
+            get => _previewHighlightBrush;
+            private set { _previewHighlightBrush = value; OnPropertyChanged(nameof(PreviewHighlightBrush)); }
+        }
+
+        public void UpdatePalette(ThemePalette palette)
+        {
+            PreviewSurfaceBrush = CreateFrozenBrush(palette.Surface);
+            PreviewCardBrush = CreateFrozenBrush(palette.Card);
+            PreviewBorderBrush = CreateFrozenBrush(palette.Border);
+            PreviewAccentBrush = CreateFrozenBrush(palette.Accent);
+            PreviewHighlightBrush = CreateFrozenBrush(palette.HighlightRow);
+        }
+
+        private static Brush CreateFrozenBrush(string hex)
+        {
+            var color = (Color)ColorConverter.ConvertFromString(hex)!;
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void OnPropertyChanged(string propertyName) =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
     internal sealed class CityChoice

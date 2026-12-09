@@ -10,22 +10,65 @@ public enum AudioPlaybackTarget
     CustomFile
 }
 
+public enum BuiltInChimeKind
+{
+    PrePrayer,
+    ExactTime,
+    EndingSoon,
+    SpecialDay
+}
+
 public sealed class AudioPlaybackPlan
 {
-    public AudioPlaybackPlan(AudioPlaybackTarget target, string? filePath, int volumePercent)
+    public AudioPlaybackPlan(
+        AudioPlaybackTarget target,
+        string? filePath,
+        int volumePercent,
+        BuiltInChimeKind builtInChime = BuiltInChimeKind.ExactTime)
     {
         Target = target;
         FilePath = filePath;
         VolumePercent = AudioSlotSettings.ClampVolume(volumePercent);
+        BuiltInChime = builtInChime;
     }
 
     public AudioPlaybackTarget Target { get; }
     public string? FilePath { get; }
     public int VolumePercent { get; }
+    public BuiltInChimeKind BuiltInChime { get; }
 }
 
 public static class AudioPathResolver
 {
+    public static bool IsSpecialDayExactAlert(
+        AlertType alertType,
+        PrayerName prayer,
+        DateTime date,
+        AppSettings? settings,
+        HijriDateInfo? scheduleHijri = null)
+    {
+        if (alertType != AlertType.ExactTime || settings is null)
+        {
+            return false;
+        }
+
+        if (prayer == PrayerName.Dzuhur && SpecialDayResolver.IsFridayPrayer(date, settings))
+        {
+            return true;
+        }
+
+        if (prayer == PrayerName.Dhuha)
+        {
+            HijriDateInfo effectiveHijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+                date,
+                scheduleHijri,
+                settings.HijriOffsetDays);
+            return SpecialDayResolver.ResolveEidPrayer(effectiveHijri) != EidPrayerType.None;
+        }
+
+        return false;
+    }
+
     public static AudioPlaybackTarget Resolve(
         bool silentMode,
         bool forceSilent,
@@ -64,7 +107,8 @@ public static class AudioPathResolver
         AlertType alertType,
         PrayerName prayer,
         DateTime date,
-        Func<string, bool> fileExists)
+        Func<string, bool> fileExists,
+        HijriDateInfo? scheduleHijri = null)
     {
         if (settings is null)
         {
@@ -76,9 +120,17 @@ public static class AudioPathResolver
             throw new ArgumentNullException(nameof(fileExists));
         }
 
+        bool isSpecialDayExact = IsSpecialDayExactAlert(alertType, prayer, date, settings, scheduleHijri);
+        BuiltInChimeKind builtInChime = alertType switch
+        {
+            AlertType.PrePrayer => BuiltInChimeKind.PrePrayer,
+            AlertType.EndingSoon => BuiltInChimeKind.EndingSoon,
+            _ => isSpecialDayExact ? BuiltInChimeKind.SpecialDay : BuiltInChimeKind.ExactTime
+        };
+
         if (settings.SilentMode || forceSilent)
         {
-            return new AudioPlaybackPlan(AudioPlaybackTarget.None, null, 0);
+            return new AudioPlaybackPlan(AudioPlaybackTarget.None, null, 0, builtInChime);
         }
 
         AudioSlotSettings slot = alertType switch
@@ -91,16 +143,14 @@ public static class AudioPathResolver
         int volume = AudioSlotSettings.ClampVolume(slot.VolumePercent);
         if (volume <= 0)
         {
-            return new AudioPlaybackPlan(AudioPlaybackTarget.None, null, 0);
+            return new AudioPlaybackPlan(AudioPlaybackTarget.None, null, 0, builtInChime);
         }
 
-        if (alertType == AlertType.ExactTime
-            && prayer == PrayerName.Dzuhur
-            && SpecialDayResolver.IsFridayPrayer(date, settings)
+        if (isSpecialDayExact
             && !string.IsNullOrWhiteSpace(settings.FridayAudioPath)
             && fileExists(settings.FridayAudioPath!.Trim()))
         {
-            return new AudioPlaybackPlan(AudioPlaybackTarget.CustomFile, settings.FridayAudioPath!.Trim(), volume);
+            return new AudioPlaybackPlan(AudioPlaybackTarget.CustomFile, settings.FridayAudioPath!.Trim(), volume, builtInChime);
         }
 
         string? slotPath = slot.FilePath;
@@ -111,9 +161,9 @@ public static class AudioPathResolver
 
         if (!string.IsNullOrWhiteSpace(slotPath) && fileExists(slotPath!.Trim()))
         {
-            return new AudioPlaybackPlan(AudioPlaybackTarget.CustomFile, slotPath!.Trim(), volume);
+            return new AudioPlaybackPlan(AudioPlaybackTarget.CustomFile, slotPath!.Trim(), volume, builtInChime);
         }
 
-        return new AudioPlaybackPlan(AudioPlaybackTarget.BuiltInChime, null, volume);
+        return new AudioPlaybackPlan(AudioPlaybackTarget.BuiltInChime, null, volume, builtInChime);
     }
 }

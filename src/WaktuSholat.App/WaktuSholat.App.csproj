@@ -4,12 +4,12 @@
     <AssemblyName>WaktuSholat</AssemblyName>
     <RootNamespace>WaktuSholat.App</RootNamespace>
     <TargetFramework>net48</TargetFramework>
-    <Version>1.2.0</Version>
-    <Product>Waktu Salat Desktop</Product>
+    <Version>1.4.0</Version>
+    <Product>Pause For Prayer</Product>
     <Authors>Rifqi Hanif Sulthani</Authors>
     <Company>Rifqi Hanif Sulthani</Company>
     <Copyright>Copyright 2026 Rifqi Hanif Sulthani</Copyright>
-    <Description>Aplikasi jadwal salat ringan untuk desktop Windows</Description>
+    <Description>Pengingat waktu salat ringan untuk desktop Windows</Description>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
@@ -24,7 +24,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Assets\soft-chime.wav" />
+    <EmbeddedResource Include="Assets\chime-pre-prayer.wav" />
+    <EmbeddedResource Include="Assets\chime-exact-time.wav" />
+    <EmbeddedResource Include="Assets\chime-ending-soon.wav" />
+    <EmbeddedResource Include="Assets\chime-special-day.wav" />
     <Resource Include="Assets\app.ico" />
   </ItemGroup>
 

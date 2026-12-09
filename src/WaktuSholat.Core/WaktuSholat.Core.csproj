@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net48;net8.0</TargetFrameworks>
-    <Version>1.2.0</Version>
-    <Product>Waktu Salat Desktop</Product>
+    <Version>1.4.0</Version>
+    <Product>Pause For Prayer</Product>
     <Authors>Rifqi Hanif Sulthani</Authors>
     <Company>Rifqi Hanif Sulthani</Company>
     <Copyright>Copyright 2026 Rifqi Hanif Sulthani</Copyright>
-    <Description>Pustaka inti jadwal salat untuk Waktu Salat Desktop</Description>
+    <Description>Pustaka inti jadwal salat untuk Pause For Prayer</Description>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
   </PropertyGroup>

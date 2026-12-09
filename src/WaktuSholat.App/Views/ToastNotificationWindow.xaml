@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
-        Width="352"
+        Width="368"
         SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -20,10 +20,8 @@
         <SolidColorBrush x:Key="TextPrimaryBrush" Color="#181A18" />
         <SolidColorBrush x:Key="TextSecondaryBrush" Color="#505854" />
         <SolidColorBrush x:Key="CloseHoverBrush" Color="#EFECE5" />
-        <SolidColorBrush x:Key="StopButtonBgBrush" Color="#FDF3F2" />
-        <SolidColorBrush x:Key="StopButtonHoverBrush" Color="#F9E4E2" />
-        <SolidColorBrush x:Key="StopButtonFgBrush" Color="#A82A20" />
-        <SolidColorBrush x:Key="StopButtonBorderBrush" Color="#E5B8B3" />
+        <SolidColorBrush x:Key="StopHoverBgBrush" Color="#FDECEC" />
+        <SolidColorBrush x:Key="StopHoverFgBrush" Color="#A82A20" />
 
         <Style x:Key="ToastCloseButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
@@ -54,36 +52,30 @@
             </Setter>
         </Style>
 
-        <Style x:Key="ToastStopButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource StopButtonBgBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource StopButtonFgBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource StopButtonBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
+        <Style x:Key="ToastStopIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="MinHeight" Value="30" />
-            <Setter Property="FontFamily" Value="Segoe UI" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}"
                                 CornerRadius="6">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource StopButtonHoverBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource StopHoverBgBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource StopHoverFgBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.78" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -92,7 +84,8 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="10"
+    <Border x:Name="ToastCardBorder"
+            Margin="10,10,26,10"
             Cursor="Hand"
             MouseLeftButtonUp="OnCardMouseLeftButtonUp"
             Background="{DynamicResource CardBrush}"
@@ -107,6 +100,9 @@
                               Direction="270"
                               Opacity="0.18" />
         </Border.Effect>
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="ToastCardTransform" X="0" />
+        </Border.RenderTransform>
 
         <Grid>
             <Grid.ColumnDefinitions>
@@ -154,28 +150,34 @@
                            FontSize="11"
                            FontWeight="SemiBold"
                            TextWrapping="Wrap" />
-
-                <StackPanel x:Name="ActionsPanel"
-                            Orientation="Horizontal"
-                            Margin="0,10,0,0"
-                            Visibility="Collapsed">
-                    <Button x:Name="StopAudioButton"
-                            Style="{StaticResource ToastStopButtonStyle}"
-                            Click="OnStopAudioClick" />
-                </StackPanel>
             </StackPanel>
 
-            <Button x:Name="CloseButton"
-                    Grid.Column="2"
-                    VerticalAlignment="Top"
-                    Style="{StaticResource ToastCloseButtonStyle}"
-                    Click="OnCloseClick">
-                <Path Stroke="{DynamicResource TextSecondaryBrush}"
-                      StrokeThickness="1.6"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round"
-                      Data="M 1,1 L 9,9 M 9,1 L 1,9" />
-            </Button>
+            <StackPanel Grid.Column="2"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Top">
+                <Button x:Name="StopAudioButton"
+                        Margin="0,0,2,0"
+                        Visibility="Collapsed"
+                        Style="{StaticResource ToastStopIconButtonStyle}"
+                        Click="OnStopAudioClick">
+                    <Viewbox Width="14" Height="14">
+                        <Canvas Width="24" Height="24">
+                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="M 12,2.5 C 6.75,2.5 2.5,6.75 2.5,12 C 2.5,17.25 6.75,21.5 12,21.5 C 17.25,21.5 21.5,17.25 21.5,12 C 21.5,6.75 17.25,2.5 12,2.5 Z M 12,4.5 C 16.14,4.5 19.5,7.86 19.5,12 C 19.5,16.14 16.14,19.5 12,19.5 C 7.86,19.5 4.5,16.14 4.5,12 C 4.5,7.86 7.86,4.5 12,4.5 Z M 8.8,8.8 H 15.2 V 15.2 H 8.8 Z" />
+                        </Canvas>
+                    </Viewbox>
+                </Button>
+
+                <Button x:Name="CloseButton"
+                        Style="{StaticResource ToastCloseButtonStyle}"
+                        Click="OnCloseClick">
+                    <Path Stroke="{DynamicResource TextSecondaryBrush}"
+                          StrokeThickness="1.6"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+                </Button>
+            </StackPanel>
         </Grid>
     </Border>
 </Window>

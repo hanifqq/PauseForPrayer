@@ -1,21 +1,24 @@
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.4.0"
 #endif
 
 [Setup]
 AppId={{9E5B3A8C-7D1F-4F2A-8C9E-31A4D8B90E12}
-AppName=Waktu Salat
+AppName=Pause For Prayer
 AppVersion={#AppVersion}
 AppPublisher=Rifqi Hanif Sulthani
+AppPublisherURL=https://github.com/hanifqq/PauseForPrayer
+AppSupportURL=https://github.com/hanifqq/PauseForPrayer/issues
+AppUpdatesURL=https://github.com/hanifqq/PauseForPrayer/releases
 AppCopyright=Copyright 2026 Rifqi Hanif Sulthani
 VersionInfoCompany=Rifqi Hanif Sulthani
 VersionInfoCopyright=Copyright 2026 Rifqi Hanif Sulthani
-VersionInfoProductName=Waktu Salat Desktop
-VersionInfoDescription=Pemasang Waktu Salat Desktop
+VersionInfoProductName=Pause For Prayer
+VersionInfoDescription=Pemasang Pause For Prayer
 VersionInfoVersion={#AppVersion}.0
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\WaktuSholat
-DefaultGroupName=Waktu Salat
+DefaultGroupName=Pause For Prayer
 DisableProgramGroupPage=yes
 OutputDir=..\dist
 OutputBaseFilename=WaktuSholat-Setup
@@ -25,6 +28,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=force
+RestartApplications=no
 ShowLanguageDialog=yes
 LanguageDetectionMethod=none
 
@@ -35,8 +39,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 indonesian.TaskAutoStart=Mulai otomatis saat Windows menyala
 english.TaskAutoStart=Start automatically with Windows
-indonesian.RunLaunchApp=Jalankan Waktu Salat
-english.RunLaunchApp=Launch Prayer Times
+indonesian.RunLaunchApp=Jalankan Pause For Prayer
+english.RunLaunchApp=Launch Pause For Prayer
 indonesian.LocationPageTitle=Pilih Lokasi Salat
 english.LocationPageTitle=Select Prayer Location
 indonesian.LocationPageSubTitle=Pilih negara, provinsi, dan kabupaten/kota agar jadwal langsung akurat saat aplikasi berjalan pertama kali.
@@ -70,7 +74,7 @@ Source: "..\src\WaktuSholat.App\bin\Release\net48\*.exe.config"; DestDir: "{app}
 Source: "generated\locations.txt"; Flags: dontcopy
 
 [Icons]
-Name: "{group}\Waktu Salat"; Filename: "{app}\WaktuSholat.exe"
+Name: "{group}\Pause For Prayer"; Filename: "{app}\WaktuSholat.exe"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WaktuSholat"; ValueData: """{app}\WaktuSholat.exe"""; Flags: uninsdeletevalue; Tasks: autostart
@@ -129,12 +133,25 @@ var
   ResultCode: Integer;
   Attempts: Integer;
 begin
-  Attempts := 0;
-  while CheckForMutexes('Local\WaktuSholat_SingleInstance_Mutex') and (Attempts < 10) do
+  for Attempts := 1 to 10 do
   begin
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM WaktuSholat.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Sleep(300);
-    Attempts := Attempts + 1;
+    Exec(
+      ExpandConstant('{sys}\taskkill.exe'),
+      '/F /T /IM WaktuSholat.exe',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode);
+
+    // Exit code 128 means no WaktuSholat.exe process is running.
+    if (ResultCode = 128) and (not CheckForMutexes('Local\WaktuSholat_SingleInstance_Mutex')) then
+    begin
+      if Attempts > 1 then
+        Sleep(250);
+      Exit;
+    end;
+
+    Sleep(350);
   end;
 end;
 
@@ -679,11 +696,20 @@ begin
   end;
 end;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseRunningApp();
+  Result := '';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   LangCode, Params: String;
 begin
+  if CurStep = ssInstall then
+    CloseRunningApp();
+
   if (CurStep = ssPostInstall) and (not WizardSilent()) then
   begin
     LangCode := 'id';

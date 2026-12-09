@@ -23,6 +23,14 @@ using Icon = System.Drawing.Icon;
 
 namespace WaktuSholat.App;
 
+public enum NotificationPreviewKind
+{
+    PrePrayer,
+    ExactTime,
+    EndingSoon,
+    SpecialDay
+}
+
 public sealed class TrayController : IDisposable
 {
     private const int MaxNotifyIconTextLength = 63;
@@ -34,7 +42,7 @@ public sealed class TrayController : IDisposable
     private readonly AppUpdateService _updateService;
     private readonly AudioPlayerService _audioPlayer;
     private readonly WindowsThemeService _themeService;
-    private readonly Action<bool> _applyTheme;
+    private readonly Action<ThemePack, ThemeAppearanceMode> _applyTheme;
     private readonly Action _shutdownApp;
     private readonly NotificationScheduler _scheduler = new();
     private readonly DispatcherTimer _tickTimer;
@@ -44,11 +52,13 @@ public sealed class TrayController : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _contextMenu;
     private readonly ToolStripMenuItem _openScheduleItem;
+    private readonly ToolStripMenuItem _openCalendarItem;
     private readonly ToolStripMenuItem _silentModeItem;
     private readonly ToolStripMenuItem _stopAudioItem;
     private readonly ToolStripMenuItem _autoStartItem;
     private readonly ToolStripMenuItem _installUpdateItem;
     private readonly ToolStripMenuItem _settingsItem;
+    private readonly ToolStripMenuItem _aboutItem;
     private readonly ToolStripMenuItem _exitItem;
 
     private AppSettings _settings;
@@ -58,7 +68,9 @@ public sealed class TrayController : IDisposable
     private DateTime _loadedDate;
     private Icon? _currentTrayIcon;
     private PopupWindow? _popupWindow;
+    private CalendarWindow? _calendarWindow;
     private SettingsWindow? _settingsWindow;
+    private AboutWindow? _aboutWindow;
     private CancellationTokenSource? _refreshCts;
     private UpdateInfo? _readyUpdateInfo;
     private string? _readyInstallerPath;
@@ -76,7 +88,7 @@ public sealed class TrayController : IDisposable
         AppUpdateService updateService,
         AudioPlayerService audioPlayer,
         WindowsThemeService themeService,
-        Action<bool> applyTheme,
+        Action<ThemePack, ThemeAppearanceMode> applyTheme,
         Action shutdownApp)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -98,6 +110,9 @@ public sealed class TrayController : IDisposable
         _openScheduleItem = new ToolStripMenuItem();
         _openScheduleItem.Click += (_, _) => ShowPopup();
 
+        _openCalendarItem = new ToolStripMenuItem();
+        _openCalendarItem.Click += (_, _) => OpenCalendar();
+
         _silentModeItem = new ToolStripMenuItem();
         _silentModeItem.Click += (_, _) => ToggleSilentMode();
 
@@ -113,6 +128,9 @@ public sealed class TrayController : IDisposable
         _settingsItem = new ToolStripMenuItem();
         _settingsItem.Click += (_, _) => OpenSettings();
 
+        _aboutItem = new ToolStripMenuItem();
+        _aboutItem.Click += (_, _) => OpenAbout();
+
         _exitItem = new ToolStripMenuItem();
         _exitItem.Click += (_, _) => _shutdownApp();
 
@@ -120,6 +138,7 @@ public sealed class TrayController : IDisposable
         _contextMenu.Items.AddRange(new ToolStripItem[]
         {
             _openScheduleItem,
+            _openCalendarItem,
             new ToolStripSeparator(),
             _silentModeItem,
             _stopAudioItem,
@@ -127,6 +146,7 @@ public sealed class TrayController : IDisposable
             _installUpdateItem,
             new ToolStripSeparator(),
             _settingsItem,
+            _aboutItem,
             _exitItem
         });
 
@@ -251,10 +271,63 @@ public sealed class TrayController : IDisposable
             PromptAndInstallReadyUpdate,
             () => ReadyUpdateVersion,
             PreviewNotification,
-            OnSettingsSaved);
+            OnSettingsSaved,
+            OpenAbout,
+            ApplyThemeAndChrome,
+            () => _themeService.IsLightTheme);
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
+        window.Show();
+        window.Activate();
+    }
+
+    public void OpenCalendar()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_calendarWindow is not null)
+        {
+            if (_calendarWindow.WindowState == WindowState.Minimized)
+            {
+                _calendarWindow.WindowState = WindowState.Normal;
+            }
+
+            _calendarWindow.Activate();
+            return;
+        }
+
+        var window = new CalendarWindow(_settings, _scheduleService);
+        window.Closed += (_, _) => _calendarWindow = null;
+        _calendarWindow = window;
+        window.Show();
+        window.Activate();
+    }
+
+    public void OpenAbout()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_aboutWindow is not null)
+        {
+            if (_aboutWindow.WindowState == WindowState.Minimized)
+            {
+                _aboutWindow.WindowState = WindowState.Normal;
+            }
+
+            _aboutWindow.Activate();
+            return;
+        }
+
+        var window = new AboutWindow(_settings.Language, CurrentAppVersion.ToString(3));
+        window.Closed += (_, _) => _aboutWindow = null;
+        _aboutWindow = window;
         window.Show();
         window.Activate();
     }
@@ -403,6 +476,18 @@ public sealed class TrayController : IDisposable
             _settingsWindow = null;
         }
 
+        if (_calendarWindow is not null)
+        {
+            _calendarWindow.Close();
+            _calendarWindow = null;
+        }
+
+        if (_aboutWindow is not null)
+        {
+            _aboutWindow.Close();
+            _aboutWindow = null;
+        }
+
         if (_popupWindow is not null)
         {
             _popupWindow.CloseForShutdown();
@@ -429,7 +514,8 @@ public sealed class TrayController : IDisposable
                 () => _audioPlayer.Stop(),
                 OpenSettings,
                 () => _ = HandleMidnightRolloverAsync(),
-                PromptAndInstallReadyUpdate);
+                PromptAndInstallReadyUpdate,
+                OpenCalendar);
         }
 
         return _popupWindow;
@@ -500,13 +586,11 @@ public sealed class TrayController : IDisposable
                 ToastNotificationWindow.ShowToast(
                     title,
                     body,
-                    Strings.Get("ToastStopAudio", lang),
                     Strings.Get("CommonClose", lang),
-                    showStopAudio: false,
-                    _themeService.IsLightTheme,
+                    ResolveEffectiveIsLight(_settings.ThemeMode),
                     PromptAndInstallReadyUpdate,
-                    () => { },
-                    _settings.NotificationDurationSeconds);
+                    _settings.NotificationDurationSeconds,
+                    themePack: _settings.ThemePack);
             }
         }
         catch (OperationCanceledException)
@@ -673,7 +757,8 @@ public sealed class TrayController : IDisposable
                 forceSilent,
                 AlertType.EndingSoon,
                 endingAlert.Prayer,
-                _todaySchedule.Date);
+                _todaySchedule.Date,
+                _todaySchedule.HijriDate);
 
             string endingLabel = SpecialDayResolver.ResolvePrayerLabel(endingAlert.Prayer, _todaySchedule.Date, hijri, _settings, lang);
             string nextLabel = SpecialDayResolver.ResolvePrayerLabel(preAlert.Prayer, _todaySchedule.Date, hijri, _settings, lang);
@@ -692,20 +777,20 @@ public sealed class TrayController : IDisposable
                 nextLabel,
                 endTimeText);
 
-            bool showStop = !_settings.SilentMode && !forceSilent;
             ToastNotificationWindow.ShowToast(
                 title,
                 body,
-                Strings.Get("ToastStopAudio", lang),
                 Strings.Get("CommonClose", lang),
-                showStop,
-                _themeService.IsLightTheme,
+                ResolveEffectiveIsLight(_settings.ThemeMode),
                 ShowPopup,
-                () => _audioPlayer.Stop(),
                 _settings.NotificationDurationSeconds,
                 startAsIdle,
                 isSimulatedIdle: false,
-                idleHint);
+                idleHint,
+                stopAudioLabel: Strings.Get("ToastStopAudio", lang),
+                showStopAudio: _audioPlayer.IsPlaying,
+                onStopAudio: () => _audioPlayer.Stop(),
+                themePack: _settings.ThemePack);
 
             foreach (PrayerAlertEvent remaining in alerts)
             {
@@ -726,20 +811,13 @@ public sealed class TrayController : IDisposable
 
     private void HandlePrayerAlert(PrayerAlertEvent alert)
     {
-        AudioPlaybackPlan plan = AudioPathResolver.ResolvePlan(
-            _settings,
-            alert.ForceSilent,
-            alert.AlertType,
-            alert.Prayer,
-            _todaySchedule.Date,
-            File.Exists);
-
         _audioPlayer.PlayForAlert(
             _settings,
             alert.ForceSilent,
             alert.AlertType,
             alert.Prayer,
-            _todaySchedule.Date);
+            _todaySchedule.Date,
+            _todaySchedule.HijriDate);
 
         string lang = _settings.Language;
         HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
@@ -766,25 +844,23 @@ public sealed class TrayController : IDisposable
             _settings.Location.Name,
             lang);
 
-        bool showStopAudio = plan.Target != AudioPlaybackTarget.None
-            && (alert.AlertType == AlertType.ExactTime || plan.Target == AudioPlaybackTarget.CustomFile);
-
         ToastNotificationWindow.ShowToast(
             title,
             body,
-            Strings.Get("ToastStopAudio", lang),
             Strings.Get("CommonClose", lang),
-            showStopAudio,
-            _themeService.IsLightTheme,
+            ResolveEffectiveIsLight(_settings.ThemeMode),
             ShowPopup,
-            () => _audioPlayer.Stop(),
             _settings.NotificationDurationSeconds,
             UserIdleDetector.IsUserIdle(),
             isSimulatedIdle: false,
-            Strings.Get("ToastIdleWaitingHint", lang));
+            Strings.Get("ToastIdleWaitingHint", lang),
+            stopAudioLabel: Strings.Get("ToastStopAudio", lang),
+            showStopAudio: _audioPlayer.IsPlaying,
+            onStopAudio: () => _audioPlayer.Stop(),
+            themePack: _settings.ThemePack);
     }
 
-    public void PreviewNotification(AppSettings draftSettings, AlertType phase, bool simulateIdle)
+    public void PreviewNotification(AppSettings draftSettings, NotificationPreviewKind scenario, bool simulateIdle)
     {
         if (_disposed || draftSettings is null)
         {
@@ -792,44 +868,69 @@ public sealed class TrayController : IDisposable
         }
 
         DateTime todayDate = DateTime.Today;
-        PrayerName samplePrayer = SpecialDayResolver.IsFridayPrayer(todayDate, draftSettings)
-            ? PrayerName.Dzuhur
-            : PrayerName.Ashar;
+        DateTime previewDate = todayDate;
+        HijriDateInfo? previewHijri = _todaySchedule.HijriDate;
+        PrayerName samplePrayer;
+        AlertType phase;
+
+        switch (scenario)
+        {
+            case NotificationPreviewKind.PrePrayer:
+                phase = AlertType.PrePrayer;
+                samplePrayer = SpecialDayResolver.IsFridayPrayer(todayDate, draftSettings)
+                    ? PrayerName.Dzuhur
+                    : PrayerName.Ashar;
+                break;
+            case NotificationPreviewKind.EndingSoon:
+                phase = AlertType.EndingSoon;
+                samplePrayer = PrayerName.Ashar;
+                break;
+            case NotificationPreviewKind.SpecialDay:
+                phase = AlertType.ExactTime;
+                previewHijri = null;
+                if (draftSettings.FridayModeEnabled)
+                {
+                    int daysToFriday = ((int)DayOfWeek.Friday - (int)todayDate.DayOfWeek + 7) % 7;
+                    previewDate = todayDate.AddDays(daysToFriday);
+                    samplePrayer = PrayerName.Dzuhur;
+                }
+                else
+                {
+                    previewDate = FindNextEidFitrDate(todayDate, draftSettings.HijriOffsetDays);
+                    samplePrayer = PrayerName.Dhuha;
+                }
+                break;
+            default:
+                phase = AlertType.ExactTime;
+                samplePrayer = PrayerName.Ashar;
+                break;
+        }
 
         HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
-            todayDate,
-            _todaySchedule.HijriDate,
+            previewDate,
+            previewHijri,
             draftSettings.HijriOffsetDays);
         string prayerLabel = SpecialDayResolver.ResolvePrayerLabel(
             samplePrayer,
-            todayDate,
+            previewDate,
             hijri,
             draftSettings,
             draftSettings.Language);
 
-        int preMinutes = samplePrayer == PrayerName.Dzuhur && SpecialDayResolver.IsFridayPrayer(todayDate, draftSettings)
+        int preMinutes = samplePrayer == PrayerName.Dzuhur && SpecialDayResolver.IsFridayPrayer(previewDate, draftSettings)
             ? Math.Max(1, AppSettings.NormalizeFridayPrePrayerMinutes(draftSettings.FridayPrePrayerMinutes))
             : Math.Max(1, draftSettings.PrePrayerMinutes);
         int endingMinutes = Math.Max(1, draftSettings.EndingSoonMinutes);
 
-        DateTime baseTime = todayDate.Add(_todaySchedule.GetTime(samplePrayer));
+        DateTime baseTime = previewDate.Add(_todaySchedule.GetTime(samplePrayer));
         DateTime scheduledAt = phase switch
         {
             AlertType.PrePrayer => baseTime.AddMinutes(-preMinutes),
-            AlertType.EndingSoon => todayDate.Add(
-                samplePrayer == PrayerName.Dzuhur ? _todaySchedule.Ashar : _todaySchedule.Maghrib).AddMinutes(-endingMinutes),
+            AlertType.EndingSoon => previewDate.Add(_todaySchedule.Maghrib).AddMinutes(-endingMinutes),
             _ => baseTime
         };
 
-        AudioPlaybackPlan plan = AudioPathResolver.ResolvePlan(
-            draftSettings,
-            forceSilent: false,
-            phase,
-            samplePrayer,
-            todayDate,
-            File.Exists);
-
-        _audioPlayer.PlayForAlert(draftSettings, forceSilent: false, phase, samplePrayer, todayDate);
+        _audioPlayer.PlayForAlert(draftSettings, forceSilent: false, phase, samplePrayer, previewDate, previewHijri);
 
         (string title, string body) = BuildAlertCopy(
             phase,
@@ -841,21 +942,36 @@ public sealed class TrayController : IDisposable
             draftSettings.Language);
 
         bool startAsIdle = simulateIdle || UserIdleDetector.IsUserIdle();
-        bool showStopAudio = plan.Target != AudioPlaybackTarget.None;
 
         ToastNotificationWindow.ShowToast(
             title,
             body,
-            Strings.Get("ToastStopAudio", draftSettings.Language),
             Strings.Get("CommonClose", draftSettings.Language),
-            showStopAudio,
-            _themeService.IsLightTheme,
+            ResolveEffectiveIsLight(draftSettings.ThemeMode),
             ShowPopup,
-            () => _audioPlayer.Stop(),
             draftSettings.NotificationDurationSeconds,
             startAsIdle,
             isSimulatedIdle: simulateIdle,
-            Strings.Get("ToastIdleWaitingHint", draftSettings.Language));
+            Strings.Get("ToastIdleWaitingHint", draftSettings.Language),
+            stopAudioLabel: Strings.Get("ToastStopAudio", draftSettings.Language),
+            showStopAudio: _audioPlayer.IsPlaying,
+            onStopAudio: () => _audioPlayer.Stop(),
+            themePack: draftSettings.ThemePack);
+    }
+
+    private static DateTime FindNextEidFitrDate(DateTime startDate, int hijriOffsetDays)
+    {
+        for (int i = 0; i < 365; i++)
+        {
+            DateTime candidate = startDate.AddDays(i);
+            HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(candidate, null, hijriOffsetDays);
+            if (SpecialDayResolver.ResolveEidPrayer(hijri) == EidPrayerType.Idulfitri)
+            {
+                return candidate;
+            }
+        }
+
+        return startDate;
     }
 
     private static (string Title, string Body) BuildAlertCopy(
@@ -934,7 +1050,7 @@ public sealed class TrayController : IDisposable
         _todaySchedule = CalculateOfflineFallback(DateTime.Today, _settings);
         _tomorrowSchedule = CalculateOfflineFallback(DateTime.Today.AddDays(1), _settings);
 
-        UpdateTrayIcon();
+        ApplyThemeAndChrome(_settings.ThemePack, _settings.ThemeMode);
         UpdateMenuLocalizationAndChecks();
         UpdateTrayTooltip(DateTime.Now);
 
@@ -943,12 +1059,29 @@ public sealed class TrayController : IDisposable
             _popupWindow.UpdateState(_settings, _todaySchedule, _tomorrowSchedule, _audioPlayer.IsPlaying, ReadyUpdateVersion);
         }
 
+        _calendarWindow?.UpdateSettings(_settings);
+        _aboutWindow?.UpdateLanguage(_settings.Language);
+
         _ = RefreshSchedulesAsync();
     }
 
-    private void UpdateTrayIcon()
+    private bool ResolveEffectiveIsLight(ThemeAppearanceMode mode) =>
+        ThemeCatalog.ResolveIsLight(mode, _themeService.IsLightTheme);
+
+    private void ApplyThemeAndChrome(ThemePack pack, ThemeAppearanceMode mode)
     {
-        Icon nextIcon = TrayIconGenerator.CreateIcon(_themeService.IsLightTaskbar, _settings.SilentMode);
+        _applyTheme(pack, mode);
+        UpdateTrayIcon(pack);
+        ToastNotificationWindow.UpdateActiveTheme(
+            ThemeCatalog.GetPalette(pack, ResolveEffectiveIsLight(mode)));
+    }
+
+    private void UpdateTrayIcon(ThemePack? packOverride = null)
+    {
+        Icon nextIcon = TrayIconGenerator.CreateIcon(
+            _themeService.IsLightTaskbar,
+            _settings.SilentMode,
+            packOverride ?? _settings.ThemePack);
         Icon? previous = _currentTrayIcon;
         _currentTrayIcon = nextIcon;
         _notifyIcon.Icon = nextIcon;
@@ -959,6 +1092,7 @@ public sealed class TrayController : IDisposable
     {
         string lang = _settings.Language;
         _openScheduleItem.Text = Strings.Get("TrayOpenSchedule", lang);
+        _openCalendarItem.Text = Strings.Get("TrayOpenCalendar", lang);
         _silentModeItem.Text = Strings.Get("TraySilentMode", lang);
         _silentModeItem.Checked = _settings.SilentMode;
         _stopAudioItem.Text = Strings.Get("TrayStopAudio", lang);
@@ -977,6 +1111,7 @@ public sealed class TrayController : IDisposable
             _installUpdateItem.Visible = false;
         }
         _settingsItem.Text = Strings.Get("TraySettings", lang);
+        _aboutItem.Text = Strings.Get("TrayAbout", lang);
         _exitItem.Text = Strings.Get("TrayExit", lang);
     }
 
@@ -990,6 +1125,8 @@ public sealed class TrayController : IDisposable
         {
             _popupWindow.UpdateAudioPlaying(playing);
         }
+
+        ToastNotificationWindow.UpdateActiveAudioPlaying(playing);
     }
 
     private void UpdateTrayTooltip(DateTime now)
@@ -1101,8 +1238,7 @@ public sealed class TrayController : IDisposable
     {
         DispatchIfAlive(() =>
         {
-            _applyTheme(_themeService.IsLightTheme);
-            UpdateTrayIcon();
+            ApplyThemeAndChrome(_settings.ThemePack, _settings.ThemeMode);
         });
     }
 

@@ -20,7 +20,7 @@ public static class Strings
 
     private static readonly Dictionary<string, LocalizedPair> Table = new(StringComparer.Ordinal)
     {
-        ["AppTitle"] = new("Waktu Salat", "Prayer Times"),
+        ["AppTitle"] = new("Pause For Prayer", "Pause For Prayer"),
 
         ["CommonSave"] = new("Simpan", "Save"),
         ["CommonCancel"] = new("Batal", "Cancel"),
@@ -37,11 +37,13 @@ public static class Strings
         ["PrayerEidAdha"] = new("Salat Iduladha", "Eid al-Adha Prayer"),
 
         ["TrayOpenSchedule"] = new("Buka Jadwal", "Open Schedule"),
+        ["TrayOpenCalendar"] = new("Kalender Jadwal", "Prayer Calendar"),
         ["TraySilentMode"] = new("Mode Senyap", "Silent Mode"),
         ["TrayStopAudio"] = new("Hentikan Audio", "Stop Audio"),
         ["TrayAutoStart"] = new("Mulai Otomatis saat Windows Menyala", "Start Automatically with Windows"),
         ["TrayInstallUpdate"] = new("Pasang Pembaruan (v{0})", "Install Update (v{0})"),
         ["TraySettings"] = new("Pengaturan", "Settings"),
+        ["TrayAbout"] = new("Tentang Pause For Prayer", "About Pause For Prayer"),
         ["TrayExit"] = new("Keluar", "Exit"),
 
         ["TooltipCountdown"] = new("{0} dalam {1} ({2})", "{0} in {1} ({2})"),
@@ -51,6 +53,7 @@ public static class Strings
         ["PopupSilentToggleSilent"] = new("Senyap", "Silent"),
         ["PopupSilentToggleSound"] = new("Bersuara", "Sound"),
         ["PopupStopAudio"] = new("Hentikan Audio", "Stop Audio"),
+        ["PopupCalendarButton"] = new("Kalender Jadwal", "Prayer Calendar"),
         ["PopupSettingsButton"] = new("Pengaturan", "Settings"),
         ["PopupCountdownFormat"] = new("Menuju {0} dalam {1}", "{0} in {1}"),
         ["PopupTomorrowSubuhCountdown"] = new("Menuju Subuh besok dalam {0}", "Tomorrow's Fajr in {0}"),
@@ -60,6 +63,24 @@ public static class Strings
             "Lokasi sementara: Jakarta. Klik untuk memilih kota Anda.",
             "Temporary location: Jakarta. Click to choose your city."),
         ["PopupUpdateReadyBanner"] = new("Pembaruan v{0} siap dipasang. Klik untuk memperbarui.", "Update v{0} is ready. Click to install."),
+
+        ["CalendarWindowTitle"] = new("Kalender - Pause For Prayer", "Calendar - Pause For Prayer"),
+        ["CalendarTodayButton"] = new("Hari Ini", "Today"),
+        ["CalendarPrevMonthTooltip"] = new("Bulan sebelumnya", "Previous month"),
+        ["CalendarNextMonthTooltip"] = new("Bulan berikutnya", "Next month"),
+        ["CalendarMonthLabel"] = new("Bulan", "Month"),
+        ["CalendarYearLabel"] = new("Tahun", "Year"),
+        ["CalendarCopyScheduleButton"] = new("Salin Jadwal", "Copy Schedule"),
+        ["CalendarCopiedFeedback"] = new("Jadwal disalin", "Schedule copied"),
+        ["CalendarLoadingOnline"] = new("Memuat jadwal resmi bulan ini...", "Loading official monthly schedule..."),
+        ["CalendarSpecialFriday"] = new("Hari Jumat", "Friday"),
+        ["CalendarSpecialRamadan"] = new("Awal Ramadan", "Start of Ramadan"),
+        ["CalendarSpecialEidFitr"] = new("Idulfitri", "Eid al-Fitr"),
+        ["CalendarSpecialEidAdha"] = new("Iduladha", "Eid al-Adha"),
+        ["CalendarLegendToday"] = new("Hari ini", "Today"),
+        ["CalendarLegendFriday"] = new("Jumat", "Friday"),
+        ["CalendarLegendSpecial"] = new("Ramadan / Hari Raya", "Ramadan / Eid"),
+        ["CalendarClipboardHeader"] = new("Pause For Prayer - {0}", "Pause For Prayer - {0}"),
 
         ["SourceKemenag"] = new("Kemenag RI", "Kemenag RI"),
         ["SourceAladhan"] = new("Aladhan API", "Aladhan API"),
@@ -78,7 +99,7 @@ public static class Strings
         ["ToastIdleWaitingHint"] = new("Menunggu aktivitas pengguna...", "Waiting for user activity..."),
         ["ToastStopAudio"] = new("Hentikan Audio", "Stop Audio"),
 
-        ["SettingsTitle"] = new("Pengaturan Waktu Salat", "Prayer Times Settings"),
+        ["SettingsTitle"] = new("Pengaturan Pause For Prayer", "Pause For Prayer Settings"),
         ["SettingsTabLocation"] = new("Lokasi", "Location"),
         ["SettingsTabSchedule"] = new("Jadwal dan Hari Khusus", "Schedule & Special Days"),
         ["SettingsTabAudio"] = new("Suara dan Notifikasi", "Sound & Notifications"),
@@ -123,16 +144,21 @@ public static class Strings
         ["SettingsNotificationDurationManual"] = new("Sampai ditutup manual", "Until closed manually"),
         ["SettingsAudioSlotsSection"] = new("Audio dan Volume tiap Fase", "Audio & Volume by Phase"),
         ["SettingsPrePrayerAudioLabel"] = new("Audio Prawaktu", "Pre-Prayer Audio"),
+        ["SettingsPrePrayerAudioDefault"] = new("Nada Prawaktu bawaan (Hijaz)", "Built-in Pre-Prayer chime (Hijaz)"),
         ["SettingsExactTimeAudioLabel"] = new("Audio Waktu Azan", "Adzan Time Audio"),
+        ["SettingsExactTimeAudioDefault"] = new("Nada Waktu Azan bawaan (Hijaz)", "Built-in Adzan Time chime (Hijaz)"),
         ["SettingsEndingSoonAudioLabel"] = new("Audio Waktu Hampir Habis", "Ending-Soon Audio"),
-        ["SettingsFridayAudioLabel"] = new("Audio Khusus Salat Jumat (opsional)", "Friday Prayer Audio (optional)"),
-        ["SettingsFridayAudioDefault"] = new("Ikuti Audio Waktu Azan", "Use Adzan Time Audio"),
+        ["SettingsEndingSoonAudioDefault"] = new("Nada Akhir Waktu bawaan (Hijaz)", "Built-in Ending-Soon chime (Hijaz)"),
+        ["SettingsFridayAudioLabel"] = new("Audio Salat Jumat dan Hari Raya (opsional)", "Jumuah & Eid Prayer Audio (optional)"),
+        ["SettingsFridayAudioDefault"] = new("Nada Salat Jumat dan Hari Raya bawaan (Hijaz)", "Built-in Jumuah & Eid chime (Hijaz)"),
+        ["SettingsFridayAudioFollowsExact"] = new("Ikuti Audio Waktu Azan kustom", "Follows custom Adzan Time audio"),
         ["SettingsVolumeLabel"] = new("Volume", "Volume"),
         ["SettingsTestNotificationSection"] = new("Uji Notifikasi", "Test Notification"),
         ["SettingsTestNotificationPhaseLabel"] = new("Fase Notifikasi", "Notification Phase"),
         ["SettingsPhasePrePrayer"] = new("Prawaktu", "Pre-Prayer"),
         ["SettingsPhaseExactTime"] = new("Waktu Azan", "Adzan Time"),
         ["SettingsPhaseEndingSoon"] = new("Waktu Hampir Habis", "Ending Soon"),
+        ["SettingsPhaseSpecialDay"] = new("Waktu Salat Jumat / Hari Raya", "Jumuah / Eid Prayer Time"),
         ["SettingsSimulateIdleLabel"] = new("Simulasi kondisi idle (bertahan sampai mouse atau papan ketik bergerak)", "Simulate idle state (persists until mouse or keyboard activity)"),
         ["SettingsTestNotificationButton"] = new("Kirim Notifikasi Uji", "Send Test Notification"),
         ["SettingsAudioFilter"] = new("Berkas Audio (*.mp3;*.wav)|*.mp3;*.wav", "Audio Files (*.mp3;*.wav)|*.mp3;*.wav"),
@@ -155,6 +181,25 @@ public static class Strings
         ["SettingsLanguageId"] = new("Bahasa Indonesia", "Indonesian"),
         ["SettingsLanguageEn"] = new("Bahasa Inggris", "English"),
         ["SettingsAutoStartLabel"] = new("Mulai otomatis saat Windows menyala", "Start automatically with Windows"),
+        ["SettingsThemeSection"] = new("Tampilan dan Tema", "Appearance & Theme"),
+        ["SettingsThemeModeLabel"] = new("Mode Tampilan", "Appearance Mode"),
+        ["SettingsThemeModeSystem"] = new("Ikuti Windows", "Follow Windows"),
+        ["SettingsThemeModeLight"] = new("Terang", "Light"),
+        ["SettingsThemeModeDark"] = new("Gelap", "Dark"),
+        ["SettingsThemePackLabel"] = new("Paket Tema", "Theme Pack"),
+        ["ThemePackMadinahEmerald"] = new("Zamrud Madinah", "Madinah Emerald"),
+        ["ThemePackQubaSandGold"] = new("Pasir Emas Quba", "Quba Sand & Gold"),
+        ["ThemePackAndalusCobalt"] = new("Kobalt Andalus", "Andalus Cobalt"),
+        ["ThemePackFajrMist"] = new("Kabut Fajar", "Fajr Mist"),
+        ["ThemePackSaffronClay"] = new("Terakota Safron", "Saffron Clay"),
+        ["SettingsAboutButton"] = new("Tentang", "About"),
+        ["AboutWindowTitle"] = new("Tentang Pause For Prayer", "About Pause For Prayer"),
+        ["AboutVersionFormat"] = new("Versi {0}", "Version {0}"),
+        ["AboutStory"] = new(
+            "Aplikasi ini dibangun sebagai pengingat di tengah kesibukan urusan dunia. Di kantor kita sering terburu-buru mengejar tenggat, namun lupa akan kewajiban akhirat hingga salat pun terlambat. Berhenti sejenak untuk menunaikan salat.",
+            "Built as a gentle reminder amid worldly busyness. At work we rush to meet deadlines, yet forget our duty for the hereafter and end up praying late. Pause for a moment and answer the call to prayer."),
+        ["AboutDeveloperLabel"] = new("Pengembang", "Developer"),
+        ["AboutDeveloperName"] = new("Rifqi Hanif Sulthani", "Rifqi Hanif Sulthani"),
         ["SettingsUpdateSection"] = new("Pembaruan Aplikasi", "App Updates"),
         ["SettingsCurrentVersionLabel"] = new("Versi terpasang: {0}", "Installed version: {0}"),
         ["SettingsAutoUpdateLabel"] = new("Periksa dan unduh pembaruan otomatis", "Check and download updates automatically"),
@@ -169,9 +214,9 @@ public static class Strings
         ["SettingsUpdateUpToDate"] = new("Aplikasi sudah menggunakan versi terbaru (v{0}).", "You are already on the latest version (v{0})."),
         ["SettingsUpdateReady"] = new("Pembaruan v{0} siap dipasang tanpa mengunduh ulang.", "Update v{0} is downloaded and ready to install."),
         ["SettingsUpdateFailed"] = new("Gagal memeriksa atau mengunduh pembaruan: {0}", "Could not check or download update: {0}"),
-        ["ToastUpdateReadyTitle"] = new("Pembaruan Waktu Salat v{0} Siap", "Waktu Sholat v{0} Update Ready"),
+        ["ToastUpdateReadyTitle"] = new("Pembaruan Pause For Prayer v{0} Siap", "Pause For Prayer v{0} Update Ready"),
         ["ToastUpdateReadyBody"] = new("Klik untuk memasang pembaruan dan memulai ulang aplikasi.", "Click to install the update and restart the app."),
-        ["UpdateConfirmTitle"] = new("Pasang Pembaruan Waktu Salat", "Install Waktu Sholat Update"),
+        ["UpdateConfirmTitle"] = new("Pasang Pembaruan Pause For Prayer", "Install Pause For Prayer Update"),
         ["UpdateConfirmBody"] = new("Versi {0} sudah siap dipasang. Aplikasi akan ditutup sejenak untuk pembaruan, lalu berjalan kembali secara otomatis. Lanjutkan?", "Version {0} is ready to install. The app will close briefly to update and restart automatically. Continue?"),
         ["SettingsValidationError"] = new(
             "Periksa kembali nilai koordinat atau koreksi menit yang dimasukkan.",
@@ -206,6 +251,16 @@ public static class Strings
             _ => throw new ArgumentOutOfRangeException(nameof(prayer), prayer, "Unknown prayer name.")
         };
     }
+
+    public static string ThemePackLabel(ThemePack pack, string language) => pack switch
+    {
+        ThemePack.MadinahEmerald => Get("ThemePackMadinahEmerald", language),
+        ThemePack.QubaSandGold => Get("ThemePackQubaSandGold", language),
+        ThemePack.AndalusCobalt => Get("ThemePackAndalusCobalt", language),
+        ThemePack.FajrMist => Get("ThemePackFajrMist", language),
+        ThemePack.SaffronClay => Get("ThemePackSaffronClay", language),
+        _ => Get("ThemePackMadinahEmerald", language)
+    };
 
     public static string MethodLabel(CalculationMethod method, string language)
     {

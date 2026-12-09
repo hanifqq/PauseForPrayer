@@ -83,8 +83,18 @@ public sealed class SettingsStore
         settings.NotificationDurationSeconds = AppSettings.NormalizeNotificationDurationSeconds(settings.NotificationDurationSeconds);
         settings.ManualOffsetMinutes = AppSettings.ClampManualOffset(settings.ManualOffsetMinutes);
         settings.UpdateFeedUrl = string.IsNullOrWhiteSpace(settings.UpdateFeedUrl)
-            ? null
+            ? AppSettings.DefaultUpdateFeedUrl
             : settings.UpdateFeedUrl!.Trim();
+        if (!Enum.IsDefined(typeof(ThemePack), settings.ThemePack))
+        {
+            settings.ThemePack = ThemePack.MadinahEmerald;
+        }
+
+        if (!Enum.IsDefined(typeof(ThemeAppearanceMode), settings.ThemeMode))
+        {
+            settings.ThemeMode = ThemeAppearanceMode.System;
+        }
+
         return settings;
     }
 
@@ -136,7 +146,9 @@ public sealed class SettingsStore
             Language = source.Language,
             AutoStart = source.AutoStart,
             AutoUpdateEnabled = source.AutoUpdateEnabled,
-            UpdateFeedUrl = source.UpdateFeedUrl
+            UpdateFeedUrl = source.UpdateFeedUrl,
+            ThemePack = source.ThemePack,
+            ThemeMode = source.ThemeMode
         };
     }
 }

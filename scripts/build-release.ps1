@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$ForceRestore,
-    [string]$Version = '1.2.0',
+    [string]$Version = '1.4.0',
     [string]$DownloadBaseUrl = ''
 )
 
@@ -217,7 +217,7 @@ try {
 
     $trimmedBaseUrl = $DownloadBaseUrl.Trim().TrimEnd('/')
     $downloadUrl = if ([string]::IsNullOrWhiteSpace($trimmedBaseUrl)) {
-        'https://example.com/releases/WaktuSholat-Setup.exe'
+        "https://github.com/hanifqq/PauseForPrayer/releases/download/v$Version/WaktuSholat-Setup.exe"
     }
     else {
         "$trimmedBaseUrl/WaktuSholat-Setup.exe"
@@ -227,7 +227,7 @@ try {
         version     = $Version
         downloadUrl = $downloadUrl
         sha256      = $sha256
-        notes       = "Waktu Salat Desktop v$Version"
+        notes       = "Pause For Prayer v$Version"
     }
     $manifestJson = ($manifestObject | ConvertTo-Json -Depth 2)
     $manifestPath = Join-Path $repoRoot 'dist\latest.json'

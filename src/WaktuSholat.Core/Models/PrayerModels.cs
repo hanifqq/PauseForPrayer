@@ -46,6 +46,22 @@ public enum ScheduleSource
     OfflineHisab
 }
 
+public enum ThemePack
+{
+    MadinahEmerald,
+    QubaSandGold,
+    AndalusCobalt,
+    FajrMist,
+    SaffronClay
+}
+
+public enum ThemeAppearanceMode
+{
+    System,
+    Light,
+    Dark
+}
+
 [DataContract]
 public sealed class HijriDateInfo
 {
@@ -213,6 +229,8 @@ public sealed class AudioSlotSettings
 [DataContract]
 public sealed class AppSettings
 {
+    public const string DefaultUpdateFeedUrl = "hanifqq/PauseForPrayer";
+
     [DataMember]
     public LocationInfo Location { get; set; } = LocationInfo.JakartaDefault();
 
@@ -268,7 +286,13 @@ public sealed class AppSettings
     public bool AutoUpdateEnabled { get; set; } = true;
 
     [DataMember]
-    public string? UpdateFeedUrl { get; set; }
+    public string? UpdateFeedUrl { get; set; } = DefaultUpdateFeedUrl;
+
+    [DataMember]
+    public ThemePack ThemePack { get; set; } = ThemePack.MadinahEmerald;
+
+    [DataMember]
+    public ThemeAppearanceMode ThemeMode { get; set; } = ThemeAppearanceMode.System;
 
     [OnDeserializing]
     private void OnDeserializing(StreamingContext context)
@@ -292,7 +316,9 @@ public sealed class AppSettings
         Language = "id";
         AutoStart = true;
         AutoUpdateEnabled = true;
-        UpdateFeedUrl = null;
+        UpdateFeedUrl = DefaultUpdateFeedUrl;
+        ThemePack = ThemePack.MadinahEmerald;
+        ThemeMode = ThemeAppearanceMode.System;
     }
 
     public static AppSettings CreateDefault() => new();

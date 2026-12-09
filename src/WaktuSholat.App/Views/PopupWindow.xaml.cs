@@ -38,6 +38,7 @@ public partial class PopupWindow : Window
     private readonly Action _onOpenSettings;
     private readonly Action _onDateRolledOver;
     private readonly Action _onInstallUpdate;
+    private readonly Action? _onOpenCalendar;
     private readonly DispatcherTimer _countdownTimer;
     private readonly ObservableCollection<PrayerRowItem> _prayerRows = new();
 
@@ -55,7 +56,8 @@ public partial class PopupWindow : Window
         Action onStopAudio,
         Action onOpenSettings,
         Action onDateRolledOver,
-        Action onInstallUpdate)
+        Action onInstallUpdate,
+        Action? onOpenCalendar = null)
     {
         InitializeComponent();
 
@@ -64,6 +66,7 @@ public partial class PopupWindow : Window
         _onOpenSettings = onOpenSettings ?? throw new ArgumentNullException(nameof(onOpenSettings));
         _onDateRolledOver = onDateRolledOver ?? throw new ArgumentNullException(nameof(onDateRolledOver));
         _onInstallUpdate = onInstallUpdate ?? throw new ArgumentNullException(nameof(onInstallUpdate));
+        _onOpenCalendar = onOpenCalendar;
 
         foreach (PrayerName prayer in OrderedPrayers)
         {
@@ -202,6 +205,10 @@ public partial class PopupWindow : Window
         {
             UpdateReadyButton.Visibility = Visibility.Collapsed;
         }
+
+        string calendarLabel = Strings.Get("PopupCalendarButton", lang);
+        CalendarButton.ToolTip = calendarLabel;
+        AutomationProperties.SetName(CalendarButton, calendarLabel);
 
         string settingsLabel = Strings.Get("PopupSettingsButton", lang);
         SettingsButton.ToolTip = settingsLabel;
@@ -461,6 +468,12 @@ public partial class PopupWindow : Window
     private void OnStopAudioClick(object sender, RoutedEventArgs e)
     {
         _onStopAudio();
+    }
+
+    private void OnCalendarClick(object sender, RoutedEventArgs e)
+    {
+        HidePopup();
+        _onOpenCalendar?.Invoke();
     }
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
