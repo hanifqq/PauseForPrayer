@@ -41,7 +41,6 @@ public sealed class NotificationScheduler
 
     private static readonly (PrayerName Prayer, PrayerName EndBoundary)[] ObligatoryPrayerEnds =
     {
-        (PrayerName.Isya, PrayerName.Subuh),
         (PrayerName.Subuh, PrayerName.Syuruq),
         (PrayerName.Dzuhur, PrayerName.Ashar),
         (PrayerName.Ashar, PrayerName.Maghrib),
@@ -58,7 +57,8 @@ public sealed class NotificationScheduler
         DateTime now,
         DailyPrayerSchedule today,
         AppSettings settings,
-        bool isWakeFromSleep = false)
+        bool isWakeFromSleep = false,
+        DailyPrayerSchedule? tomorrow = null)
     {
         if (today is null)
         {
@@ -157,6 +157,33 @@ public sealed class NotificationScheduler
                         prayer,
                         AlertType.EndingSoon,
                         remindAt,
+                        graceWindow,
+                        isWakeFromSleep,
+                        events);
+                }
+
+                // Isya preferred window ends at Islamic midnight (midpoint of Magrib to next Subuh).
+                NightTimes tonight = NightTimeCalculator.Calculate(today, tomorrow);
+                TryProcessCandidate(
+                    now,
+                    scheduleDate,
+                    PrayerName.Isya,
+                    AlertType.EndingSoon,
+                    tonight.IslamicMidnight - leadTime,
+                    graceWindow,
+                    isWakeFromSleep,
+                    events);
+
+                // In high-latitude seasons where previous Islamic midnight falls after 00:00, dedup against yesterday's schedule date.
+                NightTimes previousNight = NightTimeCalculator.CalculatePreviousNight(today);
+                if (previousNight.IslamicMidnight > scheduleDate)
+                {
+                    TryProcessCandidate(
+                        now,
+                        scheduleDate.AddDays(-1),
+                        PrayerName.Isya,
+                        AlertType.EndingSoon,
+                        previousNight.IslamicMidnight - leadTime,
                         graceWindow,
                         isWakeFromSleep,
                         events);

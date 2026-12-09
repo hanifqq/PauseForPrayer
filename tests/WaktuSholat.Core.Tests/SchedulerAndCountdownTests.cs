@@ -62,32 +62,52 @@ public class SchedulerAndCountdownTests
         var dec31Schedule = CreateSchedule(dec31);
         var jan1Schedule = CreateSchedule(jan1, new TimeSpan(4, 19, 0));
 
-        var yearEndSnapshot = CountdownStateMachine.Evaluate(
+        var yearEndBeforeMidnight = CountdownStateMachine.Evaluate(
             new DateTime(2026, 12, 31, 22, 0, 0),
             dec31Schedule,
             jan1Schedule);
 
-        Assert.Equal(PrayerName.Subuh, yearEndSnapshot.TargetPrayer);
-        Assert.Equal(new DateTime(2027, 1, 1, 4, 19, 0), yearEndSnapshot.TargetDateTime);
-        Assert.Equal(new TimeSpan(6, 19, 0), yearEndSnapshot.Remaining);
-        Assert.True(yearEndSnapshot.IsTomorrowTarget);
-        Assert.Equal(dec31, yearEndSnapshot.DisplaySchedule.Date);
+        Assert.Equal(PrayerName.Isya, yearEndBeforeMidnight.CurrentPrayer);
+        Assert.Equal(PrayerName.Midnight, yearEndBeforeMidnight.TargetPrayer);
+        Assert.Equal(new DateTime(2026, 12, 31, 23, 9, 0), yearEndBeforeMidnight.TargetDateTime);
+        Assert.Equal(TimeSpan.FromMinutes(69), yearEndBeforeMidnight.Remaining);
+        Assert.False(yearEndBeforeMidnight.IsTomorrowTarget);
+        Assert.Equal(dec31, yearEndBeforeMidnight.DisplaySchedule.Date);
+
+        var yearEndAfterMidnight = CountdownStateMachine.Evaluate(
+            new DateTime(2026, 12, 31, 23, 30, 0),
+            dec31Schedule,
+            jan1Schedule);
+
+        Assert.Null(yearEndAfterMidnight.CurrentPrayer);
+        Assert.Equal(PrayerName.Subuh, yearEndAfterMidnight.TargetPrayer);
+        Assert.Equal(new DateTime(2027, 1, 1, 4, 19, 0), yearEndAfterMidnight.TargetDateTime);
+        Assert.True(yearEndAfterMidnight.IsTomorrowTarget);
 
         var feb28 = new DateTime(2028, 2, 28);
         var feb29 = new DateTime(2028, 2, 29);
         var feb28Schedule = CreateSchedule(feb28);
         var feb29Schedule = CreateSchedule(feb29, new TimeSpan(4, 41, 0));
 
-        var leapSnapshot = CountdownStateMachine.Evaluate(
+        var leapBeforeMidnight = CountdownStateMachine.Evaluate(
             new DateTime(2028, 2, 28, 22, 0, 0),
             feb28Schedule,
             feb29Schedule);
 
-        Assert.Equal(PrayerName.Subuh, leapSnapshot.TargetPrayer);
-        Assert.Equal(new DateTime(2028, 2, 29, 4, 41, 0), leapSnapshot.TargetDateTime);
-        Assert.True(leapSnapshot.Remaining > TimeSpan.Zero);
-        Assert.True(leapSnapshot.IsTomorrowTarget);
-        Assert.Equal(feb28, leapSnapshot.DisplaySchedule.Date);
+        Assert.Equal(PrayerName.Midnight, leapBeforeMidnight.TargetPrayer);
+        Assert.Equal(new DateTime(2028, 2, 28, 23, 20, 0), leapBeforeMidnight.TargetDateTime);
+        Assert.False(leapBeforeMidnight.IsTomorrowTarget);
+
+        var leapAfterMidnight = CountdownStateMachine.Evaluate(
+            new DateTime(2028, 2, 28, 23, 30, 0),
+            feb28Schedule,
+            feb29Schedule);
+
+        Assert.Equal(PrayerName.Subuh, leapAfterMidnight.TargetPrayer);
+        Assert.Equal(new DateTime(2028, 2, 29, 4, 41, 0), leapAfterMidnight.TargetDateTime);
+        Assert.True(leapAfterMidnight.Remaining > TimeSpan.Zero);
+        Assert.True(leapAfterMidnight.IsTomorrowTarget);
+        Assert.Equal(feb28, leapAfterMidnight.DisplaySchedule.Date);
     }
 
     [Fact]
@@ -97,9 +117,13 @@ public class SchedulerAndCountdownTests
         var today = CreateSchedule(date);
         var tomorrow = CreateSchedule(date.AddDays(1));
 
-        var beforeSubuh = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(2, 0, 0)), today, tomorrow);
-        Assert.Equal(PrayerName.Isya, beforeSubuh.CurrentPrayer);
-        Assert.Equal(PrayerName.Subuh, beforeSubuh.TargetPrayer);
+        var afterMidnightBeforeTahajud = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(0, 15, 0)), today, tomorrow);
+        Assert.Null(afterMidnightBeforeTahajud.CurrentPrayer);
+        Assert.Equal(PrayerName.Subuh, afterMidnightBeforeTahajud.TargetPrayer);
+
+        var duringTahajud = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(2, 0, 0)), today, tomorrow);
+        Assert.Equal(PrayerName.Tahajud, duringTahajud.CurrentPrayer);
+        Assert.Equal(PrayerName.Subuh, duringTahajud.TargetPrayer);
 
         var duringSubuh = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(4, 30, 0)), today, tomorrow);
         Assert.Equal(PrayerName.Subuh, duringSubuh.CurrentPrayer);
@@ -127,8 +151,26 @@ public class SchedulerAndCountdownTests
 
         var duringIsyaNight = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(21, 0, 0)), today, tomorrow);
         Assert.Equal(PrayerName.Isya, duringIsyaNight.CurrentPrayer);
-        Assert.Equal(PrayerName.Subuh, duringIsyaNight.TargetPrayer);
-        Assert.True(duringIsyaNight.IsTomorrowTarget);
+        Assert.Equal(PrayerName.Midnight, duringIsyaNight.TargetPrayer);
+        Assert.Equal(new DateTime(2026, 12, 3, 23, 2, 0), duringIsyaNight.TargetDateTime);
+        Assert.False(duringIsyaNight.IsTomorrowTarget);
+
+        var tonightAfterMidnight = CountdownStateMachine.Evaluate(date.Add(new TimeSpan(23, 30, 0)), today, tomorrow);
+        Assert.Null(tonightAfterMidnight.CurrentPrayer);
+        Assert.Equal(PrayerName.Subuh, tonightAfterMidnight.TargetPrayer);
+        Assert.True(tonightAfterMidnight.IsTomorrowTarget);
+
+        // High-latitude post-00:00 Islamic midnight keeps Isya active until 00:30.
+        var highLatDate = new DateTime(2026, 6, 21);
+        var highLatToday = CreateSchedule(highLatDate, new TimeSpan(3, 30, 0));
+        highLatToday.Maghrib = new TimeSpan(21, 30, 0);
+        highLatToday.Isya = new TimeSpan(22, 45, 0);
+        var highLatTomorrow = CreateSchedule(highLatDate.AddDays(1), new TimeSpan(3, 30, 0));
+        highLatTomorrow.Maghrib = new TimeSpan(21, 30, 0);
+        var highLatBeforeMidnight = CountdownStateMachine.Evaluate(new DateTime(2026, 6, 21, 0, 10, 0), highLatToday, highLatTomorrow);
+        Assert.Equal(PrayerName.Isya, highLatBeforeMidnight.CurrentPrayer);
+        Assert.Equal(PrayerName.Midnight, highLatBeforeMidnight.TargetPrayer);
+        Assert.Equal(new DateTime(2026, 6, 21, 0, 30, 0), highLatBeforeMidnight.TargetDateTime);
     }
 
     [Fact]
@@ -207,12 +249,32 @@ public class SchedulerAndCountdownTests
 
         var scheduler = new NotificationScheduler();
 
-        // Isya ends at Subuh (04:06 -> 03:51)
-        var isyaEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 3, 51, 10), today, settings);
+        var tomorrow = CreateSchedule(date.AddDays(1));
+        // Isya ends at Islamic midnight (Maghrib 17:58 to tomorrow Subuh 04:06 -> 23:02 -> 22:47 reminder), not at Subuh.
+        Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 12, 3, 3, 51, 10), today, settings, tomorrow: tomorrow));
+        var isyaEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 22, 47, 10), today, settings, tomorrow: tomorrow);
         var isyaEv = Assert.Single(isyaEnd);
         Assert.Equal(PrayerName.Isya, isyaEv.Prayer);
         Assert.Equal(AlertType.EndingSoon, isyaEv.AlertType);
         Assert.Equal("2026-12-03:Isya:End", isyaEv.DedupKey);
+
+        // Midnight and Tahajud are display-only markers and never emit notifications.
+        Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 12, 3, 23, 2, 10), today, settings, tomorrow: tomorrow));
+        Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 12, 4, 0, 43, 10), tomorrow, settings));
+
+        // High-latitude post-00:00 Islamic midnight fires Isya EndingSoon once across midnight rollover.
+        var highLatDay1 = CreateSchedule(new DateTime(2026, 6, 20), new TimeSpan(3, 30, 0));
+        highLatDay1.Maghrib = new TimeSpan(21, 30, 0);
+        highLatDay1.Isya = new TimeSpan(22, 45, 0);
+        var highLatDay2 = CreateSchedule(new DateTime(2026, 6, 21), new TimeSpan(3, 30, 0));
+        highLatDay2.Maghrib = new TimeSpan(21, 30, 0);
+        highLatDay2.Isya = new TimeSpan(22, 45, 0);
+        var highLatAlert = scheduler.EvaluateTick(new DateTime(2026, 6, 21, 0, 15, 10), highLatDay2, settings);
+        var highLatEv = Assert.Single(highLatAlert);
+        Assert.Equal(PrayerName.Isya, highLatEv.Prayer);
+        Assert.Equal(AlertType.EndingSoon, highLatEv.AlertType);
+        Assert.Equal("2026-06-20:Isya:End", highLatEv.DedupKey);
+        Assert.Empty(scheduler.EvaluateTick(new DateTime(2026, 6, 21, 0, 15, 25), highLatDay2, settings));
 
         // Subuh ends at Syuruq (05:25 -> 05:10)
         var subuhEnd = scheduler.EvaluateTick(new DateTime(2026, 12, 3, 5, 10, 10), today, settings);
@@ -254,6 +316,8 @@ public class SchedulerAndCountdownTests
         Assert.Equal("Asar", Strings.PrayerLabel(PrayerName.Ashar, "id"));
         Assert.Equal("Magrib", Strings.PrayerLabel(PrayerName.Maghrib, "id"));
         Assert.Equal("Isya", Strings.PrayerLabel(PrayerName.Isya, "id"));
+        Assert.Equal("Tengah Malam", Strings.PrayerLabel(PrayerName.Midnight, "id"));
+        Assert.Equal("Tahajud (1/3 Malam)", Strings.PrayerLabel(PrayerName.Tahajud, "id"));
 
         string hijriText = HijriDateFormatter.Format(HijriDateFormatter.FromGregorian(new DateTime(2026, 12, 3)), "id");
         Assert.Contains("Jumadilakhir", hijriText);

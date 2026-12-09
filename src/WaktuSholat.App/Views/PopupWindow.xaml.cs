@@ -30,7 +30,9 @@ public partial class PopupWindow : Window
         PrayerName.Dzuhur,
         PrayerName.Ashar,
         PrayerName.Maghrib,
-        PrayerName.Isya
+        PrayerName.Isya,
+        PrayerName.Midnight,
+        PrayerName.Tahajud
     };
 
     private readonly Action _onToggleSilent;
@@ -304,7 +306,7 @@ public partial class PopupWindow : Window
         string activeBadge = Strings.Get("PopupCurrentPrayerBadge", lang);
         foreach (PrayerRowItem row in _prayerRows)
         {
-            TimeSpan time = _todaySchedule.GetTime(row.Prayer);
+            TimeSpan time = NightTimeCalculator.ResolveDisplayTime(row.Prayer, _todaySchedule, _tomorrowSchedule);
             row.Label = SpecialDayResolver.ResolvePrayerLabel(row.Prayer, _todaySchedule.Date, hijri, _settings, lang);
             row.TimeText = string.Format(CultureInfo.InvariantCulture, "{0:D2}:{1:D2}", time.Hours, time.Minutes);
             bool isCurrent = snapshot.CurrentPrayer.HasValue && row.Prayer == snapshot.CurrentPrayer.Value;
@@ -385,6 +387,8 @@ public partial class PopupWindow : Window
             PrayerName.Ashar => "IconPrayerAshar",
             PrayerName.Maghrib => "IconPrayerMaghrib",
             PrayerName.Isya => "IconPrayerIsya",
+            PrayerName.Midnight => "IconPrayerMidnight",
+            PrayerName.Tahajud => "IconPrayerTahajud",
             _ => "IconClock"
         };
 
@@ -529,10 +533,16 @@ public partial class PopupWindow : Window
         {
             Prayer = prayer;
             IconGeometry = iconGeometry;
+            IsSecondary = prayer == PrayerName.Imsak
+                || prayer == PrayerName.Syuruq
+                || prayer == PrayerName.Dhuha
+                || prayer == PrayerName.Midnight
+                || prayer == PrayerName.Tahajud;
         }
 
         public PrayerName Prayer { get; }
         public Geometry? IconGeometry { get; }
+        public bool IsSecondary { get; }
 
         public string Label
         {

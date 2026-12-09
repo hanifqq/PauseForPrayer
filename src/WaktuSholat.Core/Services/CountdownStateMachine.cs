@@ -60,7 +60,8 @@ public static class CountdownStateMachine
         DateTime now,
         DailyPrayerSchedule today,
         DailyPrayerSchedule tomorrow,
-        bool includeDhuhaAsCountdownTarget)
+        bool includeDhuhaAsCountdownTarget,
+        DailyPrayerSchedule? yesterday = null)
     {
         if (today is null)
         {
@@ -73,7 +74,22 @@ public static class CountdownStateMachine
         }
 
         DateTime todayDate = today.Date.Date;
-        PrayerName? currentPrayer = DetermineCurrentPrayer(now, today);
+        NightTimes previousNight = NightTimeCalculator.CalculatePreviousNight(today, yesterday);
+        NightTimes tonight = NightTimeCalculator.Calculate(today, tomorrow);
+        PrayerName? currentPrayer = DetermineCurrentPrayer(now, today, previousNight, tonight);
+
+        if (now < todayDate.Add(today.Subuh) && now < previousNight.IslamicMidnight)
+        {
+            TimeSpan untilMidnight = previousNight.IslamicMidnight - now;
+            return new CountdownSnapshot(
+                PrayerName.Midnight,
+                previousNight.IslamicMidnight,
+                untilMidnight > TimeSpan.Zero ? untilMidnight : TimeSpan.Zero,
+                isTomorrowTarget: false,
+                today,
+                currentPrayer);
+        }
+
         PrayerName[] order = includeDhuhaAsCountdownTarget ? CountdownOrderWithDhuha : CountdownOrder;
 
         foreach (PrayerName prayer in order)
@@ -91,32 +107,67 @@ public static class CountdownStateMachine
             }
         }
 
-        // Fall back to todayDate + 1 if a caller supplies an uninitialized tomorrow.Date.
-        DateTime tomorrowDate = tomorrow.Date.Date > todayDate
-            ? tomorrow.Date.Date
-            : todayDate.AddDays(1);
-        DateTime tomorrowSubuh = tomorrowDate.Add(tomorrow.Subuh);
-        TimeSpan remaining = tomorrowSubuh > now ? tomorrowSubuh - now : TimeSpan.Zero;
+        if (now < tonight.IslamicMidnight)
+        {
+            return new CountdownSnapshot(
+                PrayerName.Midnight,
+                tonight.IslamicMidnight,
+                tonight.IslamicMidnight - now,
+                isTomorrowTarget: false,
+                today,
+                currentPrayer);
+        }
+
+        TimeSpan remaining = tonight.NextSubuhAt > now ? tonight.NextSubuhAt - now : TimeSpan.Zero;
 
         return new CountdownSnapshot(
             PrayerName.Subuh,
-            tomorrowSubuh,
+            tonight.NextSubuhAt,
             remaining,
             isTomorrowTarget: true,
             today,
             currentPrayer);
     }
 
-    private static PrayerName? DetermineCurrentPrayer(DateTime now, DailyPrayerSchedule today)
+    private static PrayerName? DetermineCurrentPrayer(
+        DateTime now,
+        DailyPrayerSchedule today,
+        NightTimes previousNight,
+        NightTimes tonight)
     {
         DateTime todayDate = today.Date.Date;
-        if (now >= todayDate.Add(today.Isya)) return PrayerName.Isya;
+        if (now >= todayDate.Add(today.Isya))
+        {
+            if (now < tonight.IslamicMidnight)
+            {
+                return PrayerName.Isya;
+            }
+
+            if (now >= tonight.TahajudStart)
+            {
+                return PrayerName.Tahajud;
+            }
+
+            return null;
+        }
+
         if (now >= todayDate.Add(today.Maghrib)) return PrayerName.Maghrib;
         if (now >= todayDate.Add(today.Ashar)) return PrayerName.Ashar;
         if (now >= todayDate.Add(today.Dzuhur)) return PrayerName.Dzuhur;
         if (now >= todayDate.Add(today.Dhuha)) return PrayerName.Dhuha;
         if (now >= todayDate.Add(today.Syuruq)) return null;
         if (now >= todayDate.Add(today.Subuh)) return PrayerName.Subuh;
-        return PrayerName.Isya;
+
+        if (now < previousNight.IslamicMidnight)
+        {
+            return PrayerName.Isya;
+        }
+
+        if (now >= previousNight.TahajudStart)
+        {
+            return PrayerName.Tahajud;
+        }
+
+        return null;
     }
 }

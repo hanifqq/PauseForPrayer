@@ -22,7 +22,9 @@ public enum PrayerName
     Dzuhur,
     Ashar,
     Maghrib,
-    Isya
+    Isya,
+    Midnight,
+    Tahajud
 }
 
 public enum AlertType

@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
         Width="780"
-        Height="530"
+        Height="565"
         MinWidth="700"
-        MinHeight="480"
+        MinHeight="500"
         Icon="pack://application:,,,/Assets/app.ico"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource SurfaceBrush}"
@@ -443,7 +443,7 @@
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            Margin="2,0,2,6" />
 
-                <!-- 8 prayer rows -->
+                <!-- 10 prayer rows -->
                 <ScrollViewer Grid.Row="2"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
@@ -452,7 +452,7 @@
                             <DataTemplate>
                                 <Border x:Name="RowBorder"
                                         CornerRadius="7"
-                                        Padding="10,7"
+                                        Padding="10,6"
                                         Margin="0,1"
                                         Background="Transparent">
                                     <Grid>
@@ -505,6 +505,12 @@
                                     </Grid>
                                 </Border>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsSecondary}" Value="True">
+                                        <Setter TargetName="RowLabel" Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                        <Setter TargetName="RowLabel" Property="FontSize" Value="12.5" />
+                                        <Setter TargetName="RowTime" Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                        <Setter TargetName="RowTime" Property="FontSize" Value="13" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
                                         <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource HighlightRowBrush}" />
                                         <Setter TargetName="RowIcon" Property="Fill" Value="{DynamicResource HighlightTextBrush}" />

@@ -29,7 +29,9 @@ public partial class CalendarWindow : Window
         PrayerName.Dzuhur,
         PrayerName.Ashar,
         PrayerName.Maghrib,
-        PrayerName.Isya
+        PrayerName.Isya,
+        PrayerName.Midnight,
+        PrayerName.Tahajud
     };
 
     private readonly PrayerScheduleService _scheduleService;
@@ -396,12 +398,13 @@ public partial class CalendarWindow : Window
 
         UpdateSpecialDayBadge(schedule.Date, hijri, lang);
 
-        PrayerName? activeTodayPrayer = ResolveActivePrayerForToday(schedule, hijri);
+        DailyPrayerSchedule nextDay = ResolveNextDaySchedule(schedule.Date);
+        PrayerName? activeTodayPrayer = ResolveActivePrayerForToday(schedule, nextDay, hijri);
         string activeBadge = Strings.Get("PopupCurrentPrayerBadge", lang);
 
         foreach (PrayerRowItem row in _prayerRows)
         {
-            TimeSpan time = schedule.GetTime(row.Prayer);
+            TimeSpan time = NightTimeCalculator.ResolveDisplayTime(row.Prayer, schedule, nextDay);
             row.Label = SpecialDayResolver.ResolvePrayerLabel(row.Prayer, schedule.Date, hijri, _settings, lang);
             row.TimeText = string.Format(CultureInfo.InvariantCulture, "{0:D2}:{1:D2}", time.Hours, time.Minutes);
             bool isCurrent = activeTodayPrayer.HasValue && row.Prayer == activeTodayPrayer.Value;
@@ -416,20 +419,30 @@ public partial class CalendarWindow : Window
             lang);
     }
 
-    private PrayerName? ResolveActivePrayerForToday(DailyPrayerSchedule schedule, HijriDateInfo hijri)
+    private DailyPrayerSchedule ResolveNextDaySchedule(DateTime date)
+    {
+        DateTime nextDate = date.Date.AddDays(1);
+        DailyPrayerSchedule? cached = ResolveImmediateSchedule(nextDate, out _);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        int manualOffset = AppSettings.ClampManualOffset(_settings.ManualOffsetMinutes);
+        return AstronomicalPrayerCalculator.CalculateDay(
+            nextDate,
+            _settings.Location,
+            _settings.Method,
+            manualOffset);
+    }
+
+    private PrayerName? ResolveActivePrayerForToday(DailyPrayerSchedule schedule, DailyPrayerSchedule tomorrow, HijriDateInfo hijri)
     {
         DateTime now = DateTime.Now;
         if (schedule.Date.Date != now.Date)
         {
             return null;
         }
-
-        int manualOffset = AppSettings.ClampManualOffset(_settings.ManualOffsetMinutes);
-        DailyPrayerSchedule tomorrow = AstronomicalPrayerCalculator.CalculateDay(
-            schedule.Date.AddDays(1),
-            _settings.Location,
-            _settings.Method,
-            manualOffset);
 
         bool hasEid = SpecialDayResolver.ResolveEidPrayer(hijri) != EidPrayerType.None;
         CountdownSnapshot snapshot = CountdownStateMachine.Evaluate(now, schedule, tomorrow, hasEid);
@@ -528,10 +541,12 @@ public partial class CalendarWindow : Window
             return;
         }
 
+        DailyPrayerSchedule nextDay = ResolveNextDaySchedule(_displayedSchedule.Date);
         string text = PrayerCalendarBuilder.FormatScheduleForClipboard(
             _displayedSchedule,
             _displayedHijri,
-            _settings);
+            _settings,
+            nextDay);
 
         try
         {
@@ -706,6 +721,8 @@ public partial class CalendarWindow : Window
             PrayerName.Ashar => "IconPrayerAshar",
             PrayerName.Maghrib => "IconPrayerMaghrib",
             PrayerName.Isya => "IconPrayerIsya",
+            PrayerName.Midnight => "IconPrayerMidnight",
+            PrayerName.Tahajud => "IconPrayerTahajud",
             _ => "IconClock"
         };
 
@@ -779,10 +796,16 @@ public partial class CalendarWindow : Window
         {
             Prayer = prayer;
             IconGeometry = iconGeometry;
+            IsSecondary = prayer == PrayerName.Imsak
+                || prayer == PrayerName.Syuruq
+                || prayer == PrayerName.Dhuha
+                || prayer == PrayerName.Midnight
+                || prayer == PrayerName.Tahajud;
         }
 
         public PrayerName Prayer { get; }
         public Geometry? IconGeometry { get; }
+        public bool IsSecondary { get; }
 
         public string Label
         {

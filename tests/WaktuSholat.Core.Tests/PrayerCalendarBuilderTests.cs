@@ -120,15 +120,16 @@ public class PrayerCalendarBuilderTests
     }
 
     [Fact]
-    public void FormatScheduleForClipboard_IncludesAllEightPrayersAndSpecialDayLabels()
+    public void FormatScheduleForClipboard_IncludesAllTenRowsAndSpecialDayLabels()
     {
         var settings = AppSettings.CreateDefault();
         settings.Language = "id";
         var friday = new DateTime(2026, 12, 4);
         DailyPrayerSchedule schedule = AstronomicalPrayerCalculator.CalculateDay(friday, settings.Location, settings.Method, 0);
+        DailyPrayerSchedule nextDay = AstronomicalPrayerCalculator.CalculateDay(friday.AddDays(1), settings.Location, settings.Method, 0);
         HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(friday, schedule.HijriDate, settings.HijriOffsetDays);
 
-        string text = PrayerCalendarBuilder.FormatScheduleForClipboard(schedule, hijri, settings);
+        string text = PrayerCalendarBuilder.FormatScheduleForClipboard(schedule, hijri, settings, nextDay);
 
         Assert.Contains("Pause For Prayer", text);
         Assert.Contains("Kota Jakarta", text);
@@ -140,7 +141,14 @@ public class PrayerCalendarBuilderTests
         Assert.Contains("Asar", text);
         Assert.Contains("Magrib", text);
         Assert.Contains("Isya", text);
+        Assert.Contains("Tengah Malam", text);
+        Assert.Contains("Tahajud (1/3 Malam)", text);
         Assert.DoesNotContain("\u2014", text);
+
+        settings.Language = "en";
+        string textEn = PrayerCalendarBuilder.FormatScheduleForClipboard(schedule, hijri, settings, nextDay);
+        Assert.Contains("Midnight", textEn);
+        Assert.Contains("Tahajud (Last Third)", textEn);
     }
 
     [Fact]

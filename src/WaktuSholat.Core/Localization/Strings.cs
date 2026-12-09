@@ -244,6 +244,8 @@ public static class Strings
             PrayerName.Ashar => en ? "Asr" : "Asar",
             PrayerName.Maghrib => en ? "Maghrib" : "Magrib",
             PrayerName.Isya => en ? "Isha" : "Isya",
+            PrayerName.Midnight => en ? "Midnight" : "Tengah Malam",
+            PrayerName.Tahajud => en ? "Tahajud (Last Third)" : "Tahajud (1/3 Malam)",
             _ => throw new ArgumentOutOfRangeException(nameof(prayer), prayer, "Unknown prayer name.")
         };
     }

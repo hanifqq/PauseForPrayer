@@ -55,7 +55,9 @@ public static class PrayerCalendarBuilder
         PrayerName.Dzuhur,
         PrayerName.Ashar,
         PrayerName.Maghrib,
-        PrayerName.Isya
+        PrayerName.Isya,
+        PrayerName.Midnight,
+        PrayerName.Tahajud
     };
 
     private static readonly string[] IndonesianMonthNames =
@@ -223,7 +225,8 @@ public static class PrayerCalendarBuilder
     public static string FormatScheduleForClipboard(
         DailyPrayerSchedule schedule,
         HijriDateInfo effectiveHijri,
-        AppSettings settings)
+        AppSettings settings,
+        DailyPrayerSchedule? nextDaySchedule = null)
     {
         if (schedule is null)
         {
@@ -269,7 +272,7 @@ public static class PrayerCalendarBuilder
 
         for (int i = 0; i < OrderedPrayers.Length; i++)
         {
-            TimeSpan time = schedule.GetTime(OrderedPrayers[i]);
+            TimeSpan time = NightTimeCalculator.ResolveDisplayTime(OrderedPrayers[i], schedule, nextDaySchedule);
             string paddedLabel = labels[i].PadRight(maxLabelLength + 2);
             sb.AppendLine(string.Format(
                 CultureInfo.InvariantCulture,

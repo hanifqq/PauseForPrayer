@@ -709,7 +709,8 @@ public sealed class TrayController : IDisposable
             now,
             _todaySchedule,
             _settings,
-            isWakeFromSleep: false);
+            isWakeFromSleep: false,
+            tomorrow: _tomorrowSchedule);
 
         HandlePrayerAlerts(alerts);
 
@@ -1282,7 +1283,8 @@ public sealed class TrayController : IDisposable
                 wakeTime,
                 _todaySchedule,
                 _settings,
-                isWakeFromSleep: true);
+                isWakeFromSleep: true,
+                tomorrow: _tomorrowSchedule);
 
             HandlePrayerAlerts(wakeAlerts);
 

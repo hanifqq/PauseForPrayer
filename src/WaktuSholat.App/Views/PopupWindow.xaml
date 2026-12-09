@@ -218,7 +218,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 8 prayer rows -->
+            <!-- 10 prayer rows -->
             <TextBlock x:Name="TodayScheduleTitleTextBlock"
                        FontSize="11"
                        FontWeight="SemiBold"
@@ -230,7 +230,7 @@
                     <DataTemplate>
                         <Border x:Name="RowBorder"
                                 CornerRadius="7"
-                                Padding="10,6"
+                                Padding="10,5"
                                 Margin="0,1"
                                 Background="Transparent">
                             <Grid>
@@ -284,6 +284,12 @@
                             </Grid>
                         </Border>
                         <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSecondary}" Value="True">
+                                <Setter TargetName="RowLabel" Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                <Setter TargetName="RowLabel" Property="FontSize" Value="12.5" />
+                                <Setter TargetName="RowTime" Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                <Setter TargetName="RowTime" Property="FontSize" Value="13" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
                                 <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource HighlightRowBrush}" />
                                 <Setter TargetName="RowIcon" Property="Fill" Value="{DynamicResource HighlightTextBrush}" />

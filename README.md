@@ -4,7 +4,7 @@ Aplikasi jadwal salat ringan untuk baki sistem Windows 10 dan Windows 11. Aplika
 
 ## Ringkasan Fitur
 
-- Menampilkan waktu salat aktif dengan lencana penanda serta hitung mundur ke waktu berikutnya di baki sistem Windows dan jendela utama.
+- Menampilkan waktu salat aktif dengan lencana penanda serta hitung mundur ke waktu berikutnya di baki sistem Windows dan jendela utama, dengan batas akhir waktu Isya pada tengah malam syariat serta penanda awal Tahajud pada sepertiga malam terakhir.
 - Kalender jadwal salat Masehi dan Hijriah dua panel melalui baki sistem maupun tombol kalender di jendela utama: klik tanggal mana saja untuk melihat jadwal lengkap, penanda Jumat, awal Ramadan, dan hari raya, serta salin jadwal ke papan klip.
 - Otomatisasi hari khusus: setiap hari Jumat waktu Zuhur otomatis menjadi Salat Jumat dengan pengingat awal terpisah, sedangkan pada 1 Syawal dan 10 Zulhijah jadwal menampilkan Salat Idulfitri atau Salat Iduladha pada awal waktu Duha sesuai koreksi kalender Hijriah dari -2 sampai +2 hari.
 - Notifikasi adaptif idle: jika notifikasi muncul saat komputer sedang idle selama 60 detik tanpa gerak mouse atau ketikan papan ketik, kartu notifikasi bertahan di layar hingga aktivitas pengguna kembali, baru memulai hitung mundur tutup otomatis.
@@ -30,7 +30,7 @@ Prasyarat build:
 Jalankan skrip build rilis dari akar repositori:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Version 1.4.2
+powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Version 1.5.0
 ```
 
 Skrip menghasilkan `dist/WaktuSholat-Setup.exe`, `dist/WaktuSholat-Setup.exe.sha256`, dan `dist/latest.json` dengan batas ukuran pemasang di bawah 3 MB. Setiap tag rilis `v*` di GitHub juga memicu alur kerja GitHub Actions untuk membangun dan menerbitkan berkas rilis secara otomatis.
