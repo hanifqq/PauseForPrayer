@@ -30,7 +30,7 @@ Prasyarat build:
 Jalankan skrip build rilis dari akar repositori:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Version 1.4.1
+powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -Version 1.4.2
 ```
 
 Skrip menghasilkan `dist/WaktuSholat-Setup.exe`, `dist/WaktuSholat-Setup.exe.sha256`, dan `dist/latest.json` dengan batas ukuran pemasang di bawah 3 MB. Setiap tag rilis `v*` di GitHub juga memicu alur kerja GitHub Actions untuk membangun dan menerbitkan berkas rilis secara otomatis.

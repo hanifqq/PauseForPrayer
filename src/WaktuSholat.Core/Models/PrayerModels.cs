@@ -229,7 +229,7 @@ public sealed class AudioSlotSettings
 [DataContract]
 public sealed class AppSettings
 {
-    public const string DefaultUpdateFeedUrl = "hanifqq/PauseForPrayer";
+    public const string DefaultUpdateFeedUrl = "https://github.com/hanifqq/PauseForPrayer/releases/latest/download/latest.json";
 
     [DataMember]
     public LocationInfo Location { get; set; } = LocationInfo.JakartaDefault();

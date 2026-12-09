@@ -17,6 +17,7 @@ public class AppUpdateServiceTests
     [InlineData("hanif/waktu-sholat", "https://api.github.com/repos/hanif/waktu-sholat/releases/latest")]
     [InlineData("https://github.com/hanif/waktu-sholat", "https://api.github.com/repos/hanif/waktu-sholat/releases/latest")]
     [InlineData("https://github.com/hanif/waktu-sholat/releases", "https://api.github.com/repos/hanif/waktu-sholat/releases/latest")]
+    [InlineData("https://github.com/hanifqq/PauseForPrayer/releases/latest/download/latest.json", "https://github.com/hanifqq/PauseForPrayer/releases/latest/download/latest.json")]
     [InlineData("https://updates.example.com/waktu-sholat/latest.json", "https://updates.example.com/waktu-sholat/latest.json")]
     [InlineData("http://localhost:8080/latest.json", "http://localhost:8080/latest.json")]
     [InlineData("http://insecure.example.com/latest.json", null)]
@@ -100,6 +101,100 @@ public class AppUpdateServiceTests
         Assert.True(result.Succeeded);
         Assert.False(result.UpdateAvailable);
         Assert.Null(result.Update);
+    }
+
+    [Fact]
+    public async Task CheckForUpdateAsync_FallsBackToDirectLatestJsonWhenGitHubApiRateLimited()
+    {
+        const string manifestJson = """
+            {
+              "version": "1.4.2",
+              "downloadUrl": "https://github.com/hanifqq/PauseForPrayer/releases/download/v1.4.2/WaktuSholat-Setup.exe",
+              "sha256": "ABCDEF0123456789",
+              "notes": "Pause For Prayer v1.4.2"
+            }
+            """;
+
+        var handler = new StubHandler((req, _) =>
+        {
+            string url = req.RequestUri?.AbsoluteUri ?? string.Empty;
+            if (url.Contains("api.github.com"))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            }
+
+            if (url == "https://github.com/hanifqq/PauseForPrayer/releases/latest/download/latest.json")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(manifestJson, Encoding.UTF8, "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        using var http = new HttpClient(handler);
+        var service = new AppUpdateService(http);
+
+        UpdateCheckResult result = await service.CheckForUpdateAsync("hanifqq/PauseForPrayer", new Version(1, 4, 1));
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.UpdateAvailable);
+        Assert.NotNull(result.Update);
+        Assert.Equal(new Version(1, 4, 2), result.Update!.Version);
+        Assert.Equal("https://github.com/hanifqq/PauseForPrayer/releases/download/v1.4.2/WaktuSholat-Setup.exe", result.Update.DownloadUrl);
+        Assert.Equal("ABCDEF0123456789", result.Update.Sha256);
+    }
+
+    [Fact]
+    public async Task CheckForUpdateAsync_DirectLatestJsonFallsBackToGitHubApiOnNotFound()
+    {
+        const string apiJson = """
+            {
+              "tag_name": "v1.4.2",
+              "body": "Release notes",
+              "assets": [
+                {
+                  "name": "WaktuSholat-Setup.exe",
+                  "browser_download_url": "https://github.com/hanifqq/PauseForPrayer/releases/download/v1.4.2/WaktuSholat-Setup.exe",
+                  "digest": "sha256:9988776655"
+                }
+              ]
+            }
+            """;
+
+        var handler = new StubHandler((req, _) =>
+        {
+            string url = req.RequestUri?.AbsoluteUri ?? string.Empty;
+            if (url == "https://github.com/hanifqq/PauseForPrayer/releases/latest/download/latest.json")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+
+            if (url == "https://api.github.com/repos/hanifqq/PauseForPrayer/releases/latest")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(apiJson, Encoding.UTF8, "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        using var http = new HttpClient(handler);
+        var service = new AppUpdateService(http);
+
+        UpdateCheckResult result = await service.CheckForUpdateAsync(
+            "https://github.com/hanifqq/PauseForPrayer/releases/latest/download/latest.json",
+            new Version(1, 4, 1));
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.UpdateAvailable);
+        Assert.NotNull(result.Update);
+        Assert.Equal(new Version(1, 4, 2), result.Update!.Version);
+        Assert.Equal("9988776655", result.Update.Sha256);
     }
 
     [Fact]

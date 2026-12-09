@@ -106,6 +106,15 @@ public sealed class AppUpdateService
         if (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
         {
             string[] segments = uri.AbsolutePath.Trim('/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length >= 5 &&
+                string.Equals(segments[2], "releases", StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(segments[3], "download", StringComparison.OrdinalIgnoreCase) ||
+                 (string.Equals(segments[3], "latest", StringComparison.OrdinalIgnoreCase) &&
+                  string.Equals(segments[4], "download", StringComparison.OrdinalIgnoreCase))))
+            {
+                return uri.AbsoluteUri;
+            }
+
             if (segments.Length >= 2)
             {
                 return $"https://api.github.com/repos/{segments[0]}/{segments[1]}/releases/latest";
@@ -175,31 +184,36 @@ public sealed class AppUpdateService
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, feedUrl);
-            request.Headers.TryAddWithoutValidation("User-Agent", $"WaktuSholat/{normalizedCurrent.ToString(3)}");
-            request.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json, application/json");
-
-            using HttpResponseMessage response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseContentRead, cts.Token)
+            FetchOutcome primary = await FetchUpdateInfoAsync(feedUrl, normalizedCurrent, cts.Token)
                 .ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
+            FetchOutcome finalOutcome = primary;
+            if (!primary.Succeeded && TryBuildGitHubFallbackUrl(feedUrl, out string fallbackUrl))
             {
-                return UpdateCheckResult.Failed($"HTTP {(int)response.StatusCode}");
+                FetchOutcome fallback = await FetchUpdateInfoAsync(fallbackUrl, normalizedCurrent, cts.Token)
+                    .ConfigureAwait(false);
+
+                if (fallback.Succeeded)
+                {
+                    finalOutcome = fallback;
+                }
+                else if (primary.StatusCode == HttpStatusCode.Forbidden || (int?)primary.StatusCode == 429)
+                {
+                    finalOutcome = fallback;
+                }
             }
 
-            string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            if (!TryParseUpdatePayload(json, out UpdateInfo? info) || info is null)
+            if (!finalOutcome.Succeeded || finalOutcome.Info is null)
             {
-                return UpdateCheckResult.Failed("Invalid update manifest.");
+                return UpdateCheckResult.Failed(finalOutcome.ErrorMessage ?? "Invalid update manifest.");
             }
 
-            if (NormalizeForCompare(info.Version) <= normalizedCurrent)
+            if (NormalizeForCompare(finalOutcome.Info.Version) <= normalizedCurrent)
             {
                 return UpdateCheckResult.UpToDate();
             }
 
-            return UpdateCheckResult.Available(info);
+            return UpdateCheckResult.Available(finalOutcome.Info);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -209,6 +223,86 @@ public sealed class AppUpdateService
         {
             return UpdateCheckResult.Failed(ex.Message);
         }
+    }
+
+    private async Task<FetchOutcome> FetchUpdateInfoAsync(
+        string url,
+        Version normalizedCurrent,
+        CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("User-Agent", $"WaktuSholat/{normalizedCurrent.ToString(3)}");
+        request.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json, application/json");
+
+        using HttpResponseMessage response = await _httpClient
+            .SendAsync(request, HttpCompletionOption.ResponseContentRead, ct)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return FetchOutcome.Fail($"HTTP {(int)response.StatusCode}", response.StatusCode);
+        }
+
+        string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        if (!TryParseUpdatePayload(json, out UpdateInfo? info) || info is null)
+        {
+            return FetchOutcome.Fail("Invalid update manifest.");
+        }
+
+        return FetchOutcome.Success(info);
+    }
+
+    private static bool TryBuildGitHubFallbackUrl(string primaryUrl, out string fallbackUrl)
+    {
+        fallbackUrl = string.Empty;
+        if (!Uri.TryCreate(primaryUrl, UriKind.Absolute, out Uri? uri))
+        {
+            return false;
+        }
+
+        string[] segments = uri.AbsolutePath.Trim('/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        if (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) &&
+            segments.Length == 6 &&
+            string.Equals(segments[2], "releases", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(segments[3], "latest", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(segments[4], "download", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(segments[5], "latest.json", StringComparison.OrdinalIgnoreCase))
+        {
+            fallbackUrl = $"https://api.github.com/repos/{segments[0]}/{segments[1]}/releases/latest";
+            return true;
+        }
+
+        if (string.Equals(uri.Host, "api.github.com", StringComparison.OrdinalIgnoreCase) &&
+            segments.Length == 5 &&
+            string.Equals(segments[0], "repos", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(segments[3], "releases", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(segments[4], "latest", StringComparison.OrdinalIgnoreCase))
+        {
+            fallbackUrl = $"https://github.com/{segments[1]}/{segments[2]}/releases/latest/download/latest.json";
+            return true;
+        }
+
+        return false;
+    }
+
+    private sealed class FetchOutcome
+    {
+        private FetchOutcome(bool succeeded, UpdateInfo? info, string? errorMessage, HttpStatusCode? statusCode)
+        {
+            Succeeded = succeeded;
+            Info = info;
+            ErrorMessage = errorMessage;
+            StatusCode = statusCode;
+        }
+
+        public bool Succeeded { get; }
+        public UpdateInfo? Info { get; }
+        public string? ErrorMessage { get; }
+        public HttpStatusCode? StatusCode { get; }
+
+        public static FetchOutcome Success(UpdateInfo info) => new(true, info, null, null);
+        public static FetchOutcome Fail(string errorMessage, HttpStatusCode? statusCode = null)
+            => new(false, null, errorMessage, statusCode);
     }
 
     public async Task<string> DownloadUpdateAsync(
