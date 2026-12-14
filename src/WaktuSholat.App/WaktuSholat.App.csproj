@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>WaktuSholat</AssemblyName>
+    <RootNamespace>WaktuSholat.App</RootNamespace>
+    <TargetFramework>net48</TargetFramework>
+    <Version>1.5.0</Version>
+    <Product>Pause For Prayer</Product>
+    <Authors>Rifqi Hanif Sulthani</Authors>
+    <Company>Rifqi Hanif Sulthani</Company>
+    <Copyright>Copyright 2026 Rifqi Hanif Sulthani</Copyright>
+    <Description>Pengingat waktu salat ringan untuk desktop Windows</Description>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Runtime.Serialization" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\chime-pre-prayer.wav" />
+    <EmbeddedResource Include="Assets\chime-exact-time.wav" />
+    <EmbeddedResource Include="Assets\chime-ending-soon.wav" />
+    <EmbeddedResource Include="Assets\chime-special-day.wav" />
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WaktuSholat.Core\WaktuSholat.Core.csproj" />
+  </ItemGroup>
+</Project>

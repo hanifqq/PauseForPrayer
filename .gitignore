@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+installer/generated/
+.vs/
+*.user
+*.suo
+.pytest_cache/
+__pycache__/
