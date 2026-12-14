@@ -11,7 +11,12 @@
         ShowActivated="False"
         Topmost="True"
         ResizeMode="NoResize"
-        Focusable="False">
+        Focusable="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Auto"
+        FontFamily="Segoe UI Variable, Segoe UI">
     <Window.Resources>
         <SolidColorBrush x:Key="SurfaceBrush" Color="#F7F6F2" />
         <SolidColorBrush x:Key="CardBrush" Color="#FFFFFF" />
@@ -84,91 +89,100 @@
         </Style>
     </Window.Resources>
 
-    <Border x:Name="ToastCardBorder"
-            Margin="10,10,26,10"
-            Cursor="Hand"
-            MouseLeftButtonUp="OnCardMouseLeftButtonUp"
-            Background="{DynamicResource CardBrush}"
-            BorderBrush="{DynamicResource BorderBrush}"
-            BorderThickness="1"
-            CornerRadius="12"
-            Padding="14,12">
-        <Border.Effect>
-            <DropShadowEffect Color="#000000"
-                              BlurRadius="16"
-                              ShadowDepth="3"
-                              Direction="270"
-                              Opacity="0.18" />
-        </Border.Effect>
-        <Border.RenderTransform>
+    <Grid x:Name="ToastCardBorder"
+          Margin="10,10,26,10"
+          Cursor="Hand"
+          MouseLeftButtonUp="OnCardMouseLeftButtonUp">
+        <Grid.RenderTransform>
             <TranslateTransform x:Name="ToastCardTransform" X="0" />
-        </Border.RenderTransform>
+        </Grid.RenderTransform>
 
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+        <Border x:Name="ToastShadowBorder"
+                Background="{DynamicResource CardBrush}"
+                CornerRadius="12"
+                IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000"
+                                  BlurRadius="16"
+                                  ShadowDepth="3"
+                                  Direction="270"
+                                  Opacity="0.18"
+                                  RenderingBias="Quality" />
+            </Border.Effect>
+        </Border>
 
-            <Border Grid.Column="0"
-                    Width="32"
-                    Height="32"
-                    CornerRadius="8"
-                    Background="{DynamicResource SurfaceBrush}"
-                    VerticalAlignment="Top"
-                    Margin="0,1,12,0">
-                <Canvas Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Path Fill="{DynamicResource AccentBrush}"
-                          Data="M 9.6,2.2 A 6.8,6.8 0 1 0 15.8,12.1 A 5.5,5.5 0 1 1 9.6,2.2 Z" />
-                    <Path Fill="{DynamicResource AccentBrush}"
-                          Data="M 13.4,3.2 L 14.1,4.9 L 15.8,5.6 L 14.1,6.3 L 13.4,8.0 L 12.7,6.3 L 11.0,5.6 L 12.7,4.9 Z" />
-                </Canvas>
-            </Border>
+        <Border x:Name="ToastSurfaceBorder"
+                Background="{DynamicResource CardBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="14,12"
+                SnapsToDevicePixels="True"
+                RenderOptions.ClearTypeHint="Enabled">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                <TextBlock x:Name="TitleTextBlock"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           FontFamily="Segoe UI"
-                           FontSize="13.5"
-                           FontWeight="SemiBold"
-                           TextWrapping="Wrap" />
+                <Border Grid.Column="0"
+                        Width="32"
+                        Height="32"
+                        CornerRadius="8"
+                        Background="{DynamicResource SurfaceBrush}"
+                        VerticalAlignment="Top"
+                        Margin="0,1,12,0">
+                    <Canvas Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Path Fill="{DynamicResource AccentBrush}"
+                              Data="M 9.6,2.2 A 6.8,6.8 0 1 0 15.8,12.1 A 5.5,5.5 0 1 1 9.6,2.2 Z" />
+                        <Path Fill="{DynamicResource AccentBrush}"
+                              Data="M 13.4,3.2 L 14.1,4.9 L 15.8,5.6 L 14.1,6.3 L 13.4,8.0 L 12.7,6.3 L 11.0,5.6 L 12.7,4.9 Z" />
+                    </Canvas>
+                </Border>
 
-                <TextBlock x:Name="BodyTextBlock"
-                           Margin="0,3,0,0"
-                           Foreground="{DynamicResource TextSecondaryBrush}"
-                           FontFamily="Segoe UI"
-                           FontSize="12.5"
-                           Typography.NumeralAlignment="Tabular"
-                           TextWrapping="Wrap" />
-            </StackPanel>
+                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                    <TextBlock x:Name="TitleTextBlock"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
 
-            <StackPanel Grid.Column="2"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Top">
-                <Button x:Name="StopAudioButton"
-                        Margin="0,0,2,0"
-                        Visibility="Collapsed"
-                        Style="{StaticResource ToastStopIconButtonStyle}"
-                        Click="OnStopAudioClick">
-                    <Viewbox Width="14" Height="14">
-                        <Canvas Width="24" Height="24">
-                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  Data="M 12,2.5 C 6.75,2.5 2.5,6.75 2.5,12 C 2.5,17.25 6.75,21.5 12,21.5 C 17.25,21.5 21.5,17.25 21.5,12 C 21.5,6.75 17.25,2.5 12,2.5 Z M 12,4.5 C 16.14,4.5 19.5,7.86 19.5,12 C 19.5,16.14 16.14,19.5 12,19.5 C 7.86,19.5 4.5,16.14 4.5,12 C 4.5,7.86 7.86,4.5 12,4.5 Z M 8.8,8.8 H 15.2 V 15.2 H 8.8 Z" />
-                        </Canvas>
-                    </Viewbox>
-                </Button>
+                    <TextBlock x:Name="BodyTextBlock"
+                               Margin="0,3,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="12.5"
+                               Typography.NumeralAlignment="Tabular"
+                               TextWrapping="Wrap" />
+                </StackPanel>
 
-                <Button x:Name="CloseButton"
-                        Style="{StaticResource ToastCloseButtonStyle}"
-                        Click="OnCloseClick">
-                    <Path Stroke="{DynamicResource TextSecondaryBrush}"
-                          StrokeThickness="1.6"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round"
-                          Data="M 1,1 L 9,9 M 9,1 L 1,9" />
-                </Button>
-            </StackPanel>
-        </Grid>
-    </Border>
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Top">
+                    <Button x:Name="StopAudioButton"
+                            Margin="0,0,2,0"
+                            Visibility="Collapsed"
+                            Style="{StaticResource ToastStopIconButtonStyle}"
+                            Click="OnStopAudioClick">
+                        <Viewbox Width="14" Height="14">
+                            <Canvas Width="24" Height="24">
+                                <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      Data="M 12,2.5 C 6.75,2.5 2.5,6.75 2.5,12 C 2.5,17.25 6.75,21.5 12,21.5 C 17.25,21.5 21.5,17.25 21.5,12 C 21.5,6.75 17.25,2.5 12,2.5 Z M 12,4.5 C 16.14,4.5 19.5,7.86 19.5,12 C 19.5,16.14 16.14,19.5 12,19.5 C 7.86,19.5 4.5,16.14 4.5,12 C 4.5,7.86 7.86,4.5 12,4.5 Z M 8.8,8.8 H 15.2 V 15.2 H 8.8 Z" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+
+                    <Button x:Name="CloseButton"
+                            Style="{StaticResource ToastCloseButtonStyle}"
+                            Click="OnCloseClick">
+                        <Path Stroke="{DynamicResource TextSecondaryBrush}"
+                              StrokeThickness="1.6"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
 </Window>

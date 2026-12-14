@@ -66,3 +66,25 @@ def test_toast_and_settings_idle_text_removed():
 
     assert "IdleStatusTextBlock" not in toast_xaml
     assert "SimulateIdleCheckBox" not in settings_xaml
+
+
+def test_dpi_and_crisp_rendering_configured():
+    app_dir = ROOT / "src" / "WaktuSholat.App"
+    manifest = (app_dir / "app.manifest").read_text(encoding="utf-8")
+    app_config = (app_dir / "App.config").read_text(encoding="utf-8")
+    csproj = (app_dir / "WaktuSholat.App.csproj").read_text(encoding="utf-8")
+    toast_xaml = (app_dir / "Views" / "ToastNotificationWindow.xaml").read_text(encoding="utf-8")
+    popup_xaml = (app_dir / "Views" / "PopupWindow.xaml").read_text(encoding="utf-8")
+
+    assert "PerMonitorV2" in manifest
+    assert "Switch.System.Windows.DoNotScaleForDpiChanges=false" in app_config
+    assert "<ApplicationManifest>app.manifest</ApplicationManifest>" in csproj
+
+    for name, xaml, shadow_name in (
+        ("ToastNotificationWindow.xaml", toast_xaml, "ToastShadowBorder"),
+        ("PopupWindow.xaml", popup_xaml, "PopupShadowBorder"),
+    ):
+        assert 'UseLayoutRounding="True"' in xaml, name
+        assert 'TextOptions.TextFormattingMode="Display"' in xaml, name
+        assert 'RenderOptions.ClearTypeHint="Enabled"' in xaml, name
+        assert shadow_name in xaml, name

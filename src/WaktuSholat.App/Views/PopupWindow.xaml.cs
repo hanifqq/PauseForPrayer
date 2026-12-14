@@ -364,6 +364,24 @@ public partial class PopupWindow : Window
         left = Math.Max(workArea.Left + 6, Math.Min(left, workArea.Right - width - 6));
         top = Math.Max(workArea.Top + 6, Math.Min(top, workArea.Bottom - height - 6));
 
+        if (source?.CompositionTarget is not null)
+        {
+            Matrix toDevice = source.CompositionTarget.TransformToDevice;
+            if (toDevice.M11 > 0)
+            {
+                left = Math.Round(left * toDevice.M11) / toDevice.M11;
+            }
+            if (toDevice.M22 > 0)
+            {
+                top = Math.Round(top * toDevice.M22) / toDevice.M22;
+            }
+        }
+        else
+        {
+            left = Math.Round(left);
+            top = Math.Round(top);
+        }
+
         Left = left;
         Top = top;
     }

@@ -11,20 +11,34 @@
         Topmost="True"
         ResizeMode="NoResize"
         FontFamily="Segoe UI Variable, Segoe UI"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Auto"
         PreviewKeyDown="OnWindowPreviewKeyDown">
-    <Border Margin="8"
-            Background="{DynamicResource CardBrush}"
-            BorderBrush="{DynamicResource BorderBrush}"
-            BorderThickness="1"
-            CornerRadius="12"
-            Padding="14,12">
-        <Border.Effect>
-            <DropShadowEffect Color="{DynamicResource ShadowColor}"
-                              BlurRadius="18"
-                              ShadowDepth="4"
-                              Direction="270"
-                              Opacity="0.22" />
-        </Border.Effect>
+    <Grid Margin="8">
+        <Border x:Name="PopupShadowBorder"
+                Background="{DynamicResource CardBrush}"
+                CornerRadius="12"
+                IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect Color="{DynamicResource ShadowColor}"
+                                  BlurRadius="18"
+                                  ShadowDepth="4"
+                                  Direction="270"
+                                  Opacity="0.22"
+                                  RenderingBias="Quality" />
+            </Border.Effect>
+        </Border>
+
+        <Border x:Name="PopupSurfaceBorder"
+                Background="{DynamicResource CardBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="14,12"
+                SnapsToDevicePixels="True"
+                RenderOptions.ClearTypeHint="Enabled">
 
         <StackPanel>
             <!-- Top header: brand mark, location, quick audio toggles, settings -->
@@ -315,5 +329,6 @@
                            TextTrimming="CharacterEllipsis" />
             </Border>
         </StackPanel>
-    </Border>
+        </Border>
+    </Grid>
 </Window>

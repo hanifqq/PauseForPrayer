@@ -290,8 +290,32 @@ public partial class ToastNotificationWindow : Window
         double width = ActualWidth > 0 ? ActualWidth : Width;
         double height = ActualHeight > 0 ? ActualHeight : 110;
 
-        Left = workArea.Right - width;
-        Top = workArea.Bottom - height - WorkAreaMargin;
+        Left = SnapToDevicePixel(workArea.Right - width, isHorizontal: true);
+        Top = SnapToDevicePixel(workArea.Bottom - height - WorkAreaMargin, isHorizontal: false);
+    }
+
+    private double SnapToDevicePixel(double value, bool isHorizontal)
+    {
+        PresentationSource? source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget is null)
+        {
+            return Math.Round(value);
+        }
+
+        Matrix toDevice = source.CompositionTarget.TransformToDevice;
+        double scale = isHorizontal ? toDevice.M11 : toDevice.M22;
+        if (scale <= 0)
+        {
+            return Math.Round(value);
+        }
+
+        return Math.Round(value * scale) / scale;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        PositionBottomRight();
     }
 
     private void OnToastLoaded(object sender, RoutedEventArgs e)
@@ -494,7 +518,7 @@ public partial class ToastNotificationWindow : Window
             return;
         }
 
-        ++_animationGeneration;
+        int generation = ++_animationGeneration;
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         var opacityAnim = new DoubleAnimation
@@ -512,6 +536,8 @@ public partial class ToastNotificationWindow : Window
             Duration = EnterDuration,
             EasingFunction = easing
         };
+
+        opacityAnim.Completed += (_, _) => SettleRestVisualState(generation);
 
         ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim, HandoffBehavior.SnapshotAndReplace);
         ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, slideAnim, HandoffBehavior.SnapshotAndReplace);
@@ -587,7 +613,7 @@ public partial class ToastNotificationWindow : Window
 
         _isExiting = false;
         _exitCancelable = false;
-        ++_animationGeneration;
+        int generation = ++_animationGeneration;
         PauseAutoCloseForHover();
 
         if (ShouldAnimate())
@@ -606,6 +632,8 @@ public partial class ToastNotificationWindow : Window
                 EasingFunction = easing
             };
 
+            opacityAnim.Completed += (_, _) => SettleRestVisualState(generation);
+
             ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, opacityAnim, HandoffBehavior.SnapshotAndReplace);
             ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, slideAnim, HandoffBehavior.SnapshotAndReplace);
         }
@@ -616,6 +644,19 @@ public partial class ToastNotificationWindow : Window
             ToastCardBorder.Opacity = 1.0;
             ToastCardTransform.X = 0.0;
         }
+    }
+
+    private void SettleRestVisualState(int generation)
+    {
+        if (generation != _animationGeneration || _isClosing || _isExiting)
+        {
+            return;
+        }
+
+        ToastCardBorder.Opacity = 1.0;
+        ToastCardTransform.X = 0.0;
+        ToastCardBorder.BeginAnimation(UIElement.OpacityProperty, null);
+        ToastCardTransform.BeginAnimation(TranslateTransform.XProperty, null);
     }
 
     private void CloseImmediately()
