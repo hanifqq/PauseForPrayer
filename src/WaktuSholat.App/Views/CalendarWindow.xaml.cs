@@ -41,13 +41,20 @@ public partial class CalendarWindow : Window
     private readonly DispatcherTimer _copyFeedbackTimer;
 
     private AppSettings _settings;
+    private CalendarDisplayMode _calendarMode = CalendarDisplayMode.Gregorian;
     private DateTime _selectedDate;
     private int _displayedYear;
     private int _displayedMonth;
+    private int _displayedHijriYear;
+    private int _displayedHijriMonth;
+    private DateTime _upcomingRamadanDate;
+    private DateTime _upcomingEidFitrDate;
+    private DateTime _upcomingEidAdhaDate;
     private DailyPrayerSchedule? _displayedSchedule;
     private HijriDateInfo? _displayedHijri;
     private CancellationTokenSource? _monthFetchCts;
     private bool _isUpdatingSelectors;
+    private bool _isUpdatingModeToggle;
     private bool _disposed;
 
     public CalendarWindow(AppSettings currentSettings, PrayerScheduleService scheduleService)
@@ -74,10 +81,17 @@ public partial class CalendarWindow : Window
         Closed += OnWindowClosed;
 
         DateTime today = PrayerCalendarBuilder.ClampDate(DateTime.Today);
+        HijriDateInfo todayHijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            today,
+            null,
+            _settings.HijriOffsetDays);
         _selectedDate = today;
         _displayedYear = today.Year;
         _displayedMonth = today.Month;
+        _displayedHijriYear = PrayerCalendarBuilder.ClampHijriYear(todayHijri.Year);
+        _displayedHijriMonth = todayHijri.Month;
 
+        SyncModeToggleButtons();
         ApplyLocalization();
         RebuildSelectors();
         RebuildMonthGrid();
@@ -97,6 +111,9 @@ public partial class CalendarWindow : Window
         _sessionMonthCache.Clear();
         CancelInFlightMonthFetch();
 
+        _selectedDate = ClampDateForActiveMode(_selectedDate);
+        SyncDisplayedMonthFromDate(_selectedDate);
+
         ApplyLocalization();
         RebuildSelectors();
         RebuildMonthGrid();
@@ -110,14 +127,24 @@ public partial class CalendarWindow : Window
             return;
         }
 
-        DateTime target = PrayerCalendarBuilder.ClampDate(date);
-        bool monthChanged = target.Year != _displayedYear || target.Month != _displayedMonth;
+        DateTime target = ClampDateForActiveMode(date);
+        HijriDateInfo targetHijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            target,
+            null,
+            _settings.HijriOffsetDays);
+
+        bool monthChanged = _calendarMode == CalendarDisplayMode.Hijri
+            ? targetHijri.Year != _displayedHijriYear || targetHijri.Month != _displayedHijriMonth
+            : target.Year != _displayedYear || target.Month != _displayedMonth;
 
         _selectedDate = target;
+        _displayedYear = target.Year;
+        _displayedMonth = target.Month;
+        _displayedHijriYear = PrayerCalendarBuilder.ClampHijriYear(targetHijri.Year);
+        _displayedHijriMonth = targetHijri.Month;
+
         if (monthChanged)
         {
-            _displayedYear = target.Year;
-            _displayedMonth = target.Month;
             SyncSelectorValues();
             RebuildMonthGrid();
         }
@@ -126,7 +153,64 @@ public partial class CalendarWindow : Window
             UpdateDaySelectionStates();
         }
 
+        UpdateQuickJumpActiveStates();
         RenderSelectedDaySchedule(target);
+    }
+
+    private DateTime ClampDateForActiveMode(DateTime date) =>
+        _calendarMode == CalendarDisplayMode.Hijri
+            ? PrayerCalendarBuilder.ClampDateForHijriMode(date, _settings.HijriOffsetDays)
+            : PrayerCalendarBuilder.ClampDate(date);
+
+    private void SyncDisplayedMonthFromDate(DateTime date)
+    {
+        DateTime clamped = ClampDateForActiveMode(date);
+        HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+            clamped,
+            null,
+            _settings.HijriOffsetDays);
+        _displayedYear = clamped.Year;
+        _displayedMonth = clamped.Month;
+        _displayedHijriYear = PrayerCalendarBuilder.ClampHijriYear(hijri.Year);
+        _displayedHijriMonth = hijri.Month;
+    }
+
+    private void SyncModeToggleButtons()
+    {
+        _isUpdatingModeToggle = true;
+        try
+        {
+            GregorianModeRadioButton.IsChecked = _calendarMode == CalendarDisplayMode.Gregorian;
+            HijriModeRadioButton.IsChecked = _calendarMode == CalendarDisplayMode.Hijri;
+        }
+        finally
+        {
+            _isUpdatingModeToggle = false;
+        }
+    }
+
+    private void SetCalendarMode(CalendarDisplayMode mode)
+    {
+        if (_disposed || _calendarMode == mode)
+        {
+            return;
+        }
+
+        _calendarMode = mode;
+        SyncModeToggleButtons();
+
+        DateTime previousSelected = _selectedDate;
+        _selectedDate = ClampDateForActiveMode(_selectedDate);
+        SyncDisplayedMonthFromDate(_selectedDate);
+
+        RebuildSelectors();
+        RebuildMonthGrid();
+        UpdateQuickJumpActiveStates();
+
+        if (_selectedDate != previousSelected)
+        {
+            RenderSelectedDaySchedule(_selectedDate);
+        }
     }
 
     private void ApplyLocalization()
@@ -140,6 +224,20 @@ public partial class CalendarWindow : Window
         LegendTodayTextBlock.Text = Strings.Get("CalendarLegendToday", lang);
         LegendFridayTextBlock.Text = Strings.Get("CalendarLegendFriday", lang);
         LegendSpecialTextBlock.Text = Strings.Get("CalendarLegendSpecial", lang);
+
+        string gregorianModeLabel = Strings.Get("CalendarModeGregorian", lang);
+        string hijriModeLabel = Strings.Get("CalendarModeHijri", lang);
+        GregorianModeRadioButton.Content = gregorianModeLabel;
+        HijriModeRadioButton.Content = hijriModeLabel;
+        AutomationProperties.SetName(CalendarModeToggleBorder, Strings.Get("CalendarModeGroupLabel", lang));
+        AutomationProperties.SetName(GregorianModeRadioButton, gregorianModeLabel);
+        AutomationProperties.SetName(HijriModeRadioButton, hijriModeLabel);
+
+        QuickRamadanButton.Content = Strings.Get("CalendarQuickRamadan", lang);
+        QuickEidFitrButton.Content = Strings.Get("CalendarQuickEidFitr", lang);
+        QuickEidAdhaButton.Content = Strings.Get("CalendarQuickEidAdha", lang);
+        RefreshQuickJumpTargets();
+        UpdateHijriOffsetBadge();
 
         string prevLabel = Strings.Get("CalendarPrevMonthTooltip", lang);
         PrevMonthButton.ToolTip = prevLabel;
@@ -162,6 +260,66 @@ public partial class CalendarWindow : Window
         WeekdayHeader6.Text = headers[6];
     }
 
+    private void RefreshQuickJumpTargets()
+    {
+        string lang = _settings.Language;
+        DateTime today = DateTime.Today;
+        int offset = _settings.HijriOffsetDays;
+
+        _upcomingRamadanDate = PrayerCalendarBuilder.ResolveUpcomingHijriDate(today, 9, 1, offset);
+        _upcomingEidFitrDate = PrayerCalendarBuilder.ResolveUpcomingHijriDate(today, 10, 1, offset);
+        _upcomingEidAdhaDate = PrayerCalendarBuilder.ResolveUpcomingHijriDate(today, 12, 10, offset);
+
+        ApplyQuickJumpMetadata(QuickRamadanButton, Strings.Get("CalendarQuickRamadan", lang), _upcomingRamadanDate, lang);
+        ApplyQuickJumpMetadata(QuickEidFitrButton, Strings.Get("CalendarQuickEidFitr", lang), _upcomingEidFitrDate, lang);
+        ApplyQuickJumpMetadata(QuickEidAdhaButton, Strings.Get("CalendarQuickEidAdha", lang), _upcomingEidAdhaDate, lang);
+        UpdateQuickJumpActiveStates();
+    }
+
+    private static void ApplyQuickJumpMetadata(Button button, string label, DateTime targetDate, string lang)
+    {
+        string dateText = HijriDateFormatter.FormatMasehi(targetDate, lang);
+        string description = string.Format(
+            CultureInfo.InvariantCulture,
+            Strings.Get("CalendarQuickJumpTooltip", lang),
+            label,
+            dateText);
+        button.ToolTip = description;
+        AutomationProperties.SetName(button, description);
+    }
+
+    private void UpdateQuickJumpActiveStates()
+    {
+        QuickRamadanButton.Tag = _selectedDate == _upcomingRamadanDate ? "Active" : null;
+        QuickEidFitrButton.Tag = _selectedDate == _upcomingEidFitrDate ? "Active" : null;
+        QuickEidAdhaButton.Tag = _selectedDate == _upcomingEidAdhaDate ? "Active" : null;
+    }
+
+    private void UpdateHijriOffsetBadge()
+    {
+        int offset = AppSettings.ClampHijriOffset(_settings.HijriOffsetDays);
+        if (offset == 0)
+        {
+            HijriOffsetBadgeBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string lang = _settings.Language;
+        string signed = offset > 0
+            ? string.Format(CultureInfo.InvariantCulture, "+{0}", offset)
+            : offset.ToString(CultureInfo.InvariantCulture);
+
+        HijriOffsetBadgeTextBlock.Text = string.Format(
+            CultureInfo.InvariantCulture,
+            Strings.Get("CalendarHijriOffsetTag", lang),
+            signed);
+        HijriOffsetBadgeBorder.ToolTip = string.Format(
+            CultureInfo.InvariantCulture,
+            Strings.Get("CalendarHijriOffsetTooltip", lang),
+            signed);
+        HijriOffsetBadgeBorder.Visibility = Visibility.Visible;
+    }
+
     private void RebuildSelectors()
     {
         _isUpdatingSelectors = true;
@@ -169,19 +327,34 @@ public partial class CalendarWindow : Window
         {
             string lang = _settings.Language;
             var months = new List<OptionItem<int>>(12);
-            for (int m = 1; m <= 12; m++)
+            var years = new List<OptionItem<int>>();
+
+            if (_calendarMode == CalendarDisplayMode.Hijri)
             {
-                months.Add(new OptionItem<int>(m, PrayerCalendarBuilder.FormatGregorianMonthName(m, lang)));
+                for (int m = 1; m <= 12; m++)
+                {
+                    months.Add(new OptionItem<int>(m, PrayerCalendarBuilder.FormatHijriMonthName(m, lang)));
+                }
+
+                for (int y = PrayerCalendarBuilder.MinHijriYear; y <= PrayerCalendarBuilder.MaxHijriYear; y++)
+                {
+                    years.Add(new OptionItem<int>(y, PrayerCalendarBuilder.FormatHijriYearLabel(y, lang)));
+                }
+            }
+            else
+            {
+                for (int m = 1; m <= 12; m++)
+                {
+                    months.Add(new OptionItem<int>(m, PrayerCalendarBuilder.FormatGregorianMonthName(m, lang)));
+                }
+
+                for (int y = PrayerCalendarBuilder.MinYear; y <= PrayerCalendarBuilder.MaxYear; y++)
+                {
+                    years.Add(new OptionItem<int>(y, y.ToString(CultureInfo.InvariantCulture)));
+                }
             }
 
             MonthComboBox.ItemsSource = months;
-
-            var years = new List<OptionItem<int>>(PrayerCalendarBuilder.MaxYear - PrayerCalendarBuilder.MinYear + 1);
-            for (int y = PrayerCalendarBuilder.MinYear; y <= PrayerCalendarBuilder.MaxYear; y++)
-            {
-                years.Add(new OptionItem<int>(y, y.ToString(CultureInfo.InvariantCulture)));
-            }
-
             YearComboBox.ItemsSource = years;
             SyncSelectorValues();
         }
@@ -196,11 +369,14 @@ public partial class CalendarWindow : Window
         _isUpdatingSelectors = true;
         try
         {
+            int targetMonth = _calendarMode == CalendarDisplayMode.Hijri ? _displayedHijriMonth : _displayedMonth;
+            int targetYear = _calendarMode == CalendarDisplayMode.Hijri ? _displayedHijriYear : _displayedYear;
+
             if (MonthComboBox.ItemsSource is IEnumerable<OptionItem<int>> months)
             {
                 foreach (OptionItem<int> item in months)
                 {
-                    if (item.Value == _displayedMonth)
+                    if (item.Value == targetMonth)
                     {
                         MonthComboBox.SelectedItem = item;
                         break;
@@ -212,7 +388,7 @@ public partial class CalendarWindow : Window
             {
                 foreach (OptionItem<int> item in years)
                 {
-                    if (item.Value == _displayedYear)
+                    if (item.Value == targetYear)
                     {
                         YearComboBox.SelectedItem = item;
                         break;
@@ -230,8 +406,20 @@ public partial class CalendarWindow : Window
 
     private void UpdateMonthNavButtonsState()
     {
-        bool atMin = _displayedYear <= PrayerCalendarBuilder.MinYear && _displayedMonth <= 1;
-        bool atMax = _displayedYear >= PrayerCalendarBuilder.MaxYear && _displayedMonth >= 12;
+        bool atMin;
+        bool atMax;
+
+        if (_calendarMode == CalendarDisplayMode.Hijri)
+        {
+            atMin = _displayedHijriYear <= PrayerCalendarBuilder.MinHijriYear && _displayedHijriMonth <= 1;
+            atMax = _displayedHijriYear >= PrayerCalendarBuilder.MaxHijriYear && _displayedHijriMonth >= 12;
+        }
+        else
+        {
+            atMin = _displayedYear <= PrayerCalendarBuilder.MinYear && _displayedMonth <= 1;
+            atMax = _displayedYear >= PrayerCalendarBuilder.MaxYear && _displayedMonth >= 12;
+        }
+
         PrevMonthButton.IsEnabled = !atMin;
         NextMonthButton.IsEnabled = !atMax;
     }
@@ -239,23 +427,40 @@ public partial class CalendarWindow : Window
     private void RebuildMonthGrid()
     {
         string lang = _settings.Language;
-        HijriMonthRangeTextBlock.Text = PrayerCalendarBuilder.FormatHijriMonthRange(
-            _displayedYear,
-            _displayedMonth,
-            _settings.HijriOffsetDays,
-            lang);
+        IReadOnlyList<CalendarDayCellInfo> cells;
 
-        IReadOnlyList<CalendarDayCellInfo> cells = PrayerCalendarBuilder.BuildMonthGrid(
-            _displayedYear,
-            _displayedMonth,
-            DateTime.Today,
-            _settings);
+        if (_calendarMode == CalendarDisplayMode.Hijri)
+        {
+            CalendarSubtitleTextBlock.Text = PrayerCalendarBuilder.FormatGregorianMonthRangeForHijriMonth(
+                _displayedHijriYear,
+                _displayedHijriMonth,
+                _settings.HijriOffsetDays,
+                lang);
+            cells = PrayerCalendarBuilder.BuildHijriMonthGrid(
+                _displayedHijriYear,
+                _displayedHijriMonth,
+                DateTime.Today,
+                _settings);
+        }
+        else
+        {
+            CalendarSubtitleTextBlock.Text = PrayerCalendarBuilder.FormatHijriMonthRange(
+                _displayedYear,
+                _displayedMonth,
+                _settings.HijriOffsetDays,
+                lang);
+            cells = PrayerCalendarBuilder.BuildMonthGrid(
+                _displayedYear,
+                _displayedMonth,
+                DateTime.Today,
+                _settings);
+        }
 
         _dayCells.Clear();
         foreach (CalendarDayCellInfo cell in cells)
         {
             string accessibleName = BuildCellAccessibleName(cell, lang);
-            _dayCells.Add(new CalendarDayItem(cell, cell.Date == _selectedDate, accessibleName));
+            _dayCells.Add(new CalendarDayItem(cell, _calendarMode, lang, cell.Date == _selectedDate, accessibleName));
         }
     }
 
@@ -381,9 +586,10 @@ public partial class CalendarWindow : Window
     private void ApplyDisplayedSchedule(DailyPrayerSchedule schedule)
     {
         string lang = _settings.Language;
+        // Always derive Hijri from UmAlQura + Settings offset so the detail panel stays synced with the grid.
         HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
             schedule.Date,
-            schedule.HijriDate,
+            null,
             _settings.HijriOffsetDays);
 
         _displayedSchedule = schedule;
@@ -492,6 +698,32 @@ public partial class CalendarWindow : Window
 
     private void NavigateMonth(int deltaMonths)
     {
+        if (_calendarMode == CalendarDisplayMode.Hijri)
+        {
+            int totalMonths = (_displayedHijriYear * 12) + (_displayedHijriMonth - 1) + deltaMonths;
+            int minTotal = PrayerCalendarBuilder.MinHijriYear * 12;
+            int maxTotal = (PrayerCalendarBuilder.MaxHijriYear * 12) + 11;
+            if (totalMonths < minTotal)
+            {
+                totalMonths = minTotal;
+            }
+            else if (totalMonths > maxTotal)
+            {
+                totalMonths = maxTotal;
+            }
+
+            int nextHijriYear = totalMonths / 12;
+            int nextHijriMonth = (totalMonths % 12) + 1;
+            HijriDateInfo currentHijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+                _selectedDate,
+                null,
+                _settings.HijriOffsetDays);
+            int maxDay = HijriDateFormatter.GetDaysInHijriMonth(nextHijriYear, nextHijriMonth);
+            int clampedDay = Math.Min(currentHijri.Day, maxDay);
+            SelectDate(HijriDateFormatter.ToGregorian(nextHijriYear, nextHijriMonth, clampedDay, _settings.HijriOffsetDays));
+            return;
+        }
+
         var currentMonth = new DateTime(_displayedYear, _displayedMonth, 1);
         DateTime nextMonth = currentMonth.AddMonths(deltaMonths);
         if (nextMonth.Year < PrayerCalendarBuilder.MinYear)
@@ -503,9 +735,47 @@ public partial class CalendarWindow : Window
             nextMonth = new DateTime(PrayerCalendarBuilder.MaxYear, 12, 1);
         }
 
-        int clampedDay = Math.Min(_selectedDate.Day, DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month));
-        SelectDate(new DateTime(nextMonth.Year, nextMonth.Month, clampedDay));
+        int clampedGregorianDay = Math.Min(_selectedDate.Day, DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month));
+        SelectDate(new DateTime(nextMonth.Year, nextMonth.Month, clampedGregorianDay));
     }
+
+    private void OnCalendarModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingModeToggle || GregorianModeRadioButton is null || HijriModeRadioButton is null)
+        {
+            return;
+        }
+
+        CalendarDisplayMode targetMode = HijriModeRadioButton.IsChecked == true
+            ? CalendarDisplayMode.Hijri
+            : CalendarDisplayMode.Gregorian;
+        SetCalendarMode(targetMode);
+    }
+
+    private void JumpToUpcomingHijriMilestone(int hijriMonth, int hijriDay)
+    {
+        DateTime target = PrayerCalendarBuilder.ResolveUpcomingHijriDate(
+            DateTime.Today,
+            hijriMonth,
+            hijriDay,
+            _settings.HijriOffsetDays);
+
+        if (_calendarMode != CalendarDisplayMode.Hijri)
+        {
+            SetCalendarMode(CalendarDisplayMode.Hijri);
+        }
+
+        SelectDate(target);
+    }
+
+    private void OnQuickJumpRamadanClick(object sender, RoutedEventArgs e) =>
+        JumpToUpcomingHijriMilestone(9, 1);
+
+    private void OnQuickJumpEidFitrClick(object sender, RoutedEventArgs e) =>
+        JumpToUpcomingHijriMilestone(10, 1);
+
+    private void OnQuickJumpEidAdhaClick(object sender, RoutedEventArgs e) =>
+        JumpToUpcomingHijriMilestone(12, 10);
 
     private void OnPrevMonthClick(object sender, RoutedEventArgs e) => NavigateMonth(-1);
 
@@ -517,6 +787,20 @@ public partial class CalendarWindow : Window
     {
         if (_isUpdatingSelectors)
         {
+            return;
+        }
+
+        if (_calendarMode == CalendarDisplayMode.Hijri)
+        {
+            int targetHijriMonth = MonthComboBox.SelectedItem is OptionItem<int> hmItem ? hmItem.Value : _displayedHijriMonth;
+            int targetHijriYear = YearComboBox.SelectedItem is OptionItem<int> hyItem ? hyItem.Value : _displayedHijriYear;
+            HijriDateInfo currentHijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+                _selectedDate,
+                null,
+                _settings.HijriOffsetDays);
+            int maxDay = HijriDateFormatter.GetDaysInHijriMonth(targetHijriYear, targetHijriMonth);
+            int clampedHijriDay = Math.Min(currentHijri.Day, maxDay);
+            SelectDate(HijriDateFormatter.ToGregorian(targetHijriYear, targetHijriMonth, clampedHijriDay, _settings.HijriOffsetDays));
             return;
         }
 
@@ -745,7 +1029,12 @@ public partial class CalendarWindow : Window
     {
         private bool _isSelected;
 
-        public CalendarDayItem(CalendarDayCellInfo info, bool isSelected, string accessibleName)
+        public CalendarDayItem(
+            CalendarDayCellInfo info,
+            CalendarDisplayMode displayMode,
+            string language,
+            bool isSelected,
+            string accessibleName)
         {
             Date = info.Date;
             IsCurrentMonth = info.IsCurrentMonth;
@@ -754,8 +1043,17 @@ public partial class CalendarWindow : Window
             HasSpecialHolidayMarker = info.SpecialMarker == CalendarSpecialMarker.RamadanStart
                 || info.SpecialMarker == CalendarSpecialMarker.EidFitr
                 || info.SpecialMarker == CalendarSpecialMarker.EidAdha;
-            GregorianDayText = info.Date.Day.ToString(CultureInfo.InvariantCulture);
-            HijriDayText = info.HijriDate.Day.ToString(CultureInfo.InvariantCulture);
+            if (displayMode == CalendarDisplayMode.Hijri)
+            {
+                PrimaryDayText = info.HijriDate.Day.ToString(CultureInfo.InvariantCulture);
+                SecondaryDayText = PrayerCalendarBuilder.FormatSecondaryGregorianLabel(info.Date, info.HijriDate, language);
+            }
+            else
+            {
+                PrimaryDayText = info.Date.Day.ToString(CultureInfo.InvariantCulture);
+                SecondaryDayText = info.HijriDate.Day.ToString(CultureInfo.InvariantCulture);
+            }
+
             AccessibleName = accessibleName;
             _isSelected = isSelected;
         }
@@ -765,8 +1063,8 @@ public partial class CalendarWindow : Window
         public bool IsToday { get; }
         public bool HasFridayMarker { get; }
         public bool HasSpecialHolidayMarker { get; }
-        public string GregorianDayText { get; }
-        public string HijriDayText { get; }
+        public string PrimaryDayText { get; }
+        public string SecondaryDayText { get; }
         public string AccessibleName { get; }
 
         public bool IsSelected

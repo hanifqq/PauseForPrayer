@@ -8,6 +8,12 @@ using WaktuSholat.Core.Models;
 
 namespace WaktuSholat.Core.Services;
 
+public enum CalendarDisplayMode
+{
+    Gregorian,
+    Hijri
+}
+
 public enum CalendarSpecialMarker
 {
     None,
@@ -45,6 +51,8 @@ public static class PrayerCalendarBuilder
     // UmAlQuraCalendar supports roughly 1900-04-30 through 2077-11-16; clamp safely inside with offset margin.
     public const int MinYear = 1901;
     public const int MaxYear = 2076;
+    public const int MinHijriYear = 1319;
+    public const int MaxHijriYear = 1498;
 
     private static readonly PrayerName[] OrderedPrayers =
     {
@@ -94,6 +102,23 @@ public static class PrayerCalendarBuilder
     public static int ClampYear(int year) =>
         year < MinYear ? MinYear : (year > MaxYear ? MaxYear : year);
 
+    public static int ClampHijriYear(int hijriYear) =>
+        hijriYear < MinHijriYear ? MinHijriYear : (hijriYear > MaxHijriYear ? MaxHijriYear : hijriYear);
+
+    public static DateTime ClampDateForHijriMode(DateTime date, int hijriOffsetDays)
+    {
+        DateTime minDate = HijriDateFormatter.ToGregorian(MinHijriYear, 1, 1, hijriOffsetDays);
+        int maxDay = HijriDateFormatter.GetDaysInHijriMonth(MaxHijriYear, 12);
+        DateTime maxDate = HijriDateFormatter.ToGregorian(MaxHijriYear, 12, maxDay, hijriOffsetDays);
+        DateTime day = date.Date;
+        if (day < minDate)
+        {
+            return minDate;
+        }
+
+        return day > maxDate ? maxDate : day;
+    }
+
     public static IReadOnlyList<CalendarDayCellInfo> BuildMonthGrid(
         int year,
         int month,
@@ -124,6 +149,49 @@ public static class PrayerCalendarBuilder
             cells.Add(new CalendarDayCellInfo(
                 cellDate,
                 cellDate.Year == clampedYear && cellDate.Month == clampedMonth,
+                cellDate == todayDate,
+                hijri,
+                marker));
+        }
+
+        return cells;
+    }
+
+    public static IReadOnlyList<CalendarDayCellInfo> BuildHijriMonthGrid(
+        int hijriYear,
+        int hijriMonth,
+        DateTime today,
+        AppSettings settings)
+    {
+        if (settings is null)
+        {
+            throw new ArgumentNullException(nameof(settings));
+        }
+
+        int clampedYear = ClampHijriYear(hijriYear);
+        int clampedMonth = hijriMonth < 1 ? 1 : (hijriMonth > 12 ? 12 : hijriMonth);
+        DateTime todayDate = today.Date;
+
+        DateTime firstOfHijriMonth = HijriDateFormatter.ToGregorian(
+            clampedYear,
+            clampedMonth,
+            1,
+            settings.HijriOffsetDays);
+        DateTime gridStart = firstOfHijriMonth.AddDays(-(int)firstOfHijriMonth.DayOfWeek);
+        var cells = new List<CalendarDayCellInfo>(42);
+
+        for (int i = 0; i < 42; i++)
+        {
+            DateTime cellDate = gridStart.AddDays(i);
+            HijriDateInfo hijri = SpecialDayResolver.ResolveEffectiveHijriDate(
+                cellDate,
+                null,
+                settings.HijriOffsetDays);
+            bool isCurrentMonth = hijri.Year == clampedYear && hijri.Month == clampedMonth;
+            CalendarSpecialMarker marker = ResolveSpecialMarker(cellDate, hijri, settings);
+            cells.Add(new CalendarDayCellInfo(
+                cellDate,
+                isCurrentMonth,
                 cellDate == todayDate,
                 hijri,
                 marker));
@@ -175,6 +243,103 @@ public static class PrayerCalendarBuilder
     {
         int index = (month < 1 ? 1 : (month > 12 ? 12 : month)) - 1;
         return IsEnglish(language) ? EnglishMonthNames[index] : IndonesianMonthNames[index];
+    }
+
+    public static string FormatHijriMonthName(int hijriMonth, string language)
+    {
+        int clamped = hijriMonth < 1 ? 1 : (hijriMonth > 12 ? 12 : hijriMonth);
+        return HijriDateFormatter.GetHijriMonthName(clamped, language);
+    }
+
+    public static string FormatHijriYearLabel(int hijriYear, string language)
+    {
+        string suffix = IsEnglish(language) ? "AH" : "H";
+        return string.Format(CultureInfo.InvariantCulture, "{0} {1}", hijriYear, suffix);
+    }
+
+    public static string FormatGregorianMonthRangeForHijriMonth(
+        int hijriYear,
+        int hijriMonth,
+        int hijriOffsetDays,
+        string language)
+    {
+        int clampedYear = ClampHijriYear(hijriYear);
+        int clampedMonth = hijriMonth < 1 ? 1 : (hijriMonth > 12 ? 12 : hijriMonth);
+
+        DateTime startDate = HijriDateFormatter.ToGregorian(clampedYear, clampedMonth, 1, hijriOffsetDays);
+        int days = HijriDateFormatter.GetDaysInHijriMonth(clampedYear, clampedMonth);
+        DateTime endDate = startDate.AddDays(days - 1);
+
+        string startMonth = FormatGregorianMonthName(startDate.Month, language);
+        string endMonth = FormatGregorianMonthName(endDate.Month, language);
+
+        if (startDate.Year == endDate.Year && startDate.Month == endDate.Month)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0} {1}", startMonth, startDate.Year);
+        }
+
+        if (startDate.Year == endDate.Year)
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} / {1} {2}",
+                startMonth,
+                endMonth,
+                startDate.Year);
+        }
+
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} {1} / {2} {3}",
+            startMonth,
+            startDate.Year,
+            endMonth,
+            endDate.Year);
+    }
+
+    public static string FormatSecondaryGregorianLabel(DateTime cellDate, HijriDateInfo cellHijri, string language)
+    {
+        if (cellHijri is null)
+        {
+            throw new ArgumentNullException(nameof(cellHijri));
+        }
+
+        if (cellHijri.Day == 1 || cellDate.Day == 1)
+        {
+            string shortMonth = HijriDateFormatter.GetShortGregorianMonthName(cellDate.Month, language);
+            return string.Format(CultureInfo.InvariantCulture, "{0} {1}", cellDate.Day, shortMonth);
+        }
+
+        return cellDate.Day.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public static DateTime ResolveUpcomingHijriDate(
+        DateTime fromDate,
+        int targetHijriMonth,
+        int targetHijriDay,
+        int hijriOffsetDays)
+    {
+        if (targetHijriMonth < 1 || targetHijriMonth > 12)
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetHijriMonth));
+        }
+
+        if (targetHijriDay < 1 || targetHijriDay > 30)
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetHijriDay));
+        }
+
+        DateTime baseDate = ClampDateForHijriMode(fromDate, hijriOffsetDays);
+        HijriDateInfo currentHijri = SpecialDayResolver.ResolveEffectiveHijriDate(baseDate, null, hijriOffsetDays);
+        int candidateYear = ClampHijriYear(currentHijri.Year);
+        DateTime candidate = HijriDateFormatter.ToGregorian(candidateYear, targetHijriMonth, targetHijriDay, hijriOffsetDays);
+
+        if (candidate < baseDate && candidateYear < MaxHijriYear)
+        {
+            candidate = HijriDateFormatter.ToGregorian(candidateYear + 1, targetHijriMonth, targetHijriDay, hijriOffsetDays);
+        }
+
+        return candidate;
     }
 
     public static IReadOnlyList<string> GetWeekdayHeaders(string language) =>

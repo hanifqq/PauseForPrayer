@@ -52,6 +52,24 @@ public static class HijriDateFormatter
     private static readonly string[] EnglishMasehiMonths =
         { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
+    public static string GetHijriMonthName(int month, string language) =>
+        ResolveMonthName(month, IsEnglish(language) ? EnglishMonths : IndonesianMonths);
+
+    public static string GetShortGregorianMonthName(int month, string language) =>
+        ResolveMonthName(month, IsEnglish(language) ? EnglishMasehiMonths : IndonesianMasehiMonths);
+
+    public static int GetDaysInHijriMonth(int hijriYear, int hijriMonth) =>
+        Calendar.GetDaysInMonth(hijriYear, hijriMonth);
+
+    public static DateTime ToGregorian(int hijriYear, int hijriMonth, int hijriDay, int hijriOffsetDays = 0)
+    {
+        int clampedOffset = AppSettings.ClampHijriOffset(hijriOffsetDays);
+        int maxDay = Calendar.GetDaysInMonth(hijriYear, hijriMonth);
+        int clampedDay = hijriDay < 1 ? 1 : (hijriDay > maxDay ? maxDay : hijriDay);
+        DateTime baseDate = Calendar.ToDateTime(hijriYear, hijriMonth, clampedDay, 0, 0, 0, 0);
+        return baseDate.AddDays(-clampedOffset).Date;
+    }
+
     public static HijriDateInfo FromGregorian(DateTime date)
     {
         int year = Calendar.GetYear(date);

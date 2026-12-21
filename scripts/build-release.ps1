@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$ForceRestore,
-    [string]$Version = '1.5.1',
+    [string]$Version = '1.6.0',
     [string]$DownloadBaseUrl = ''
 )
 

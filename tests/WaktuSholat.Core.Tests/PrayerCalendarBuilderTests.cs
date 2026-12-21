@@ -205,6 +205,168 @@ public class PrayerCalendarBuilderTests
     }
 
     [Fact]
+    public void BuildHijriMonthGrid_Returns42SundayAlignedCellsMatchingMonthLengthAndMarkers()
+    {
+        var settings = AppSettings.CreateDefault();
+        int expectedLength = HijriDateFormatter.GetDaysInHijriMonth(1448, 9);
+        DateTime ramadan1 = HijriDateFormatter.ToGregorian(1448, 9, 1, 0);
+
+        IReadOnlyList<CalendarDayCellInfo> cells = PrayerCalendarBuilder.BuildHijriMonthGrid(
+            1448,
+            9,
+            ramadan1,
+            settings);
+
+        Assert.Equal(42, cells.Count);
+        Assert.Equal(DayOfWeek.Sunday, cells[0].Date.DayOfWeek);
+
+        int currentMonthCount = 0;
+        CalendarDayCellInfo? firstRamadan = null;
+        CalendarDayCellInfo? syawalCell = null;
+        foreach (CalendarDayCellInfo cell in cells)
+        {
+            if (cell.IsCurrentMonth)
+            {
+                currentMonthCount++;
+                Assert.Equal(1448, cell.HijriDate.Year);
+                Assert.Equal(9, cell.HijriDate.Month);
+            }
+
+            if (cell.HijriDate.Year == 1448 && cell.HijriDate.Month == 9 && cell.HijriDate.Day == 1)
+            {
+                firstRamadan = cell;
+            }
+
+            if (cell.HijriDate.Year == 1448 && cell.HijriDate.Month == 10 && cell.HijriDate.Day == 1)
+            {
+                syawalCell = cell;
+            }
+        }
+
+        Assert.Equal(expectedLength, currentMonthCount);
+        Assert.NotNull(firstRamadan);
+        Assert.True(firstRamadan!.IsToday);
+        Assert.True(firstRamadan.IsCurrentMonth);
+        Assert.Equal(CalendarSpecialMarker.RamadanStart, firstRamadan.SpecialMarker);
+
+        if (syawalCell is not null)
+        {
+            Assert.False(syawalCell.IsCurrentMonth);
+            Assert.Equal(CalendarSpecialMarker.EidFitr, syawalCell.SpecialMarker);
+        }
+
+        settings.HijriOffsetDays = 2;
+        DateTime shiftedRamadan1 = HijriDateFormatter.ToGregorian(1448, 9, 1, 2);
+        Assert.Equal(ramadan1.AddDays(-2), shiftedRamadan1);
+
+        IReadOnlyList<CalendarDayCellInfo> shiftedCells = PrayerCalendarBuilder.BuildHijriMonthGrid(
+            1448,
+            9,
+            shiftedRamadan1,
+            settings);
+        CalendarDayCellInfo? shiftedFirst = null;
+        foreach (CalendarDayCellInfo cell in shiftedCells)
+        {
+            if (cell.Date == shiftedRamadan1)
+            {
+                shiftedFirst = cell;
+                break;
+            }
+        }
+
+        Assert.NotNull(shiftedFirst);
+        Assert.Equal(1, shiftedFirst!.HijriDate.Day);
+        Assert.Equal(CalendarSpecialMarker.RamadanStart, shiftedFirst.SpecialMarker);
+    }
+
+    [Fact]
+    public void BuildHijriMonthGrid_HandlesMinAndMaxBoundaryYearsAcrossOffsetsWithoutThrowing()
+    {
+        var settings = AppSettings.CreateDefault();
+        foreach (int offset in new[] { -2, 0, 2 })
+        {
+            settings.HijriOffsetDays = offset;
+            IReadOnlyList<CalendarDayCellInfo> minCells = PrayerCalendarBuilder.BuildHijriMonthGrid(
+                PrayerCalendarBuilder.MinHijriYear,
+                1,
+                DateTime.Today,
+                settings);
+            IReadOnlyList<CalendarDayCellInfo> maxCells = PrayerCalendarBuilder.BuildHijriMonthGrid(
+                PrayerCalendarBuilder.MaxHijriYear,
+                12,
+                DateTime.Today,
+                settings);
+
+            Assert.Equal(42, minCells.Count);
+            Assert.Equal(42, maxCells.Count);
+        }
+    }
+
+    [Fact]
+    public void FormatGregorianMonthRangeForHijriMonth_HandlesCrossMonthAndCrossYearTransitions()
+    {
+        string ramadan1448En = PrayerCalendarBuilder.FormatGregorianMonthRangeForHijriMonth(1448, 9, 0, "en");
+        Assert.Contains("February", ramadan1448En);
+        Assert.Contains("March", ramadan1448En);
+        Assert.Contains("2027", ramadan1448En);
+
+        string ramadan1448Id = PrayerCalendarBuilder.FormatGregorianMonthRangeForHijriMonth(1448, 9, 0, "id");
+        Assert.Contains("Februari", ramadan1448Id);
+        Assert.Contains("Maret", ramadan1448Id);
+        Assert.Contains("2027", ramadan1448Id);
+
+        HijriDateInfo dec31Hijri = HijriDateFormatter.FromGregorian(new DateTime(2026, 12, 31));
+        string crossYearEn = PrayerCalendarBuilder.FormatGregorianMonthRangeForHijriMonth(
+            dec31Hijri.Year,
+            dec31Hijri.Month,
+            0,
+            "en");
+        Assert.Contains("2026", crossYearEn);
+        Assert.Contains("2027", crossYearEn);
+    }
+
+    [Fact]
+    public void FormatSecondaryGregorianLabel_TagsFirstOfHijriAndGregorianMonths()
+    {
+        var feb8 = new DateTime(2027, 2, 8);
+        var ramadan1 = new HijriDateInfo { Day = 1, Month = 9, Year = 1448 };
+        Assert.Equal("8 Feb", PrayerCalendarBuilder.FormatSecondaryGregorianLabel(feb8, ramadan1, "en"));
+
+        var mar1 = new DateTime(2027, 3, 1);
+        var ramadan22 = new HijriDateInfo { Day = 22, Month = 9, Year = 1448 };
+        Assert.Equal("1 Mar", PrayerCalendarBuilder.FormatSecondaryGregorianLabel(mar1, ramadan22, "en"));
+
+        var dec1 = new DateTime(2026, 12, 1);
+        var jumada21 = new HijriDateInfo { Day = 21, Month = 6, Year = 1448 };
+        Assert.Equal("1 Des", PrayerCalendarBuilder.FormatSecondaryGregorianLabel(dec1, jumada21, "id"));
+
+        var feb15 = new DateTime(2027, 2, 15);
+        var ramadan8 = new HijriDateInfo { Day = 8, Month = 9, Year = 1448 };
+        Assert.Equal("15", PrayerCalendarBuilder.FormatSecondaryGregorianLabel(feb15, ramadan8, "en"));
+    }
+
+    [Fact]
+    public void ResolveUpcomingHijriDate_HandlesBeforeOnAfterAndOffsets()
+    {
+        DateTime ramadan1448 = HijriDateFormatter.ToGregorian(1448, 9, 1, 0);
+        DateTime ramadan1449 = HijriDateFormatter.ToGregorian(1449, 9, 1, 0);
+
+        Assert.Equal(ramadan1448, PrayerCalendarBuilder.ResolveUpcomingHijriDate(ramadan1448.AddDays(-10), 9, 1, 0));
+        Assert.Equal(ramadan1448, PrayerCalendarBuilder.ResolveUpcomingHijriDate(ramadan1448, 9, 1, 0));
+        Assert.Equal(ramadan1449, PrayerCalendarBuilder.ResolveUpcomingHijriDate(ramadan1448.AddDays(1), 9, 1, 0));
+
+        foreach (int offset in new[] { -1, 1 })
+        {
+            DateTime from = new DateTime(2026, 12, 21);
+            DateTime upcomingEidAdha = PrayerCalendarBuilder.ResolveUpcomingHijriDate(from, 12, 10, offset);
+            Assert.True(upcomingEidAdha >= from);
+            HijriDateInfo check = SpecialDayResolver.ResolveEffectiveHijriDate(upcomingEidAdha, null, offset);
+            Assert.Equal(12, check.Month);
+            Assert.Equal(10, check.Day);
+        }
+    }
+
+    [Fact]
     public void Strings_ContainCalendarKeysInBothLanguagesWithoutEmDashes()
     {
         string[] keys =
@@ -227,7 +389,16 @@ public class PrayerCalendarBuilderTests
             "CalendarLegendToday",
             "CalendarLegendFriday",
             "CalendarLegendSpecial",
-            "CalendarClipboardHeader"
+            "CalendarClipboardHeader",
+            "CalendarModeGregorian",
+            "CalendarModeHijri",
+            "CalendarModeGroupLabel",
+            "CalendarQuickRamadan",
+            "CalendarQuickEidFitr",
+            "CalendarQuickEidAdha",
+            "CalendarQuickJumpTooltip",
+            "CalendarHijriOffsetTag",
+            "CalendarHijriOffsetTooltip"
         };
 
         foreach (string key in keys)
